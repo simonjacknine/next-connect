@@ -23,16 +23,30 @@ function NS.AttachRows(p,epoch)
         if ok and NS.Readable(current) and current == true then return true end
         if NS.Current(p,epoch) then NS.RecheckRows(p) end
         return false
-    end,p.id)
+    end,p.id,p.targetsChanged and function()
+        if NS.Current(p,epoch) then NS.SyncRows(p,p.targetsChanged) end
+    end)
     p.overlay = handle
     return handle,reason
 end
 
-function NS.SyncRows(p)
+function NS.SyncRows(p,prepare)
     if not p.overlay or not p.active or InCombatLockdown() or p.drawing then return nil,"INACTIVE" end
     p.recheck = nil
     p.drawing = true
-    local ok, rows = pcall(p.rows)
+    -- A host may synchronously issue multiple draw callbacks while it lays
+    -- out its slots. Read only the final geometry when the hook returns.
+    local ok, rows = not p.combatError
+    p.combatError = nil
+    -- Keep recovery pending if the host was still rebuilding. A recheck
+    -- must finish the resume hook before asking for any new positions.
+    if ok and p.resume then
+        ok = pcall(p.resume)
+        if ok then p.resume = nil end
+    elseif ok and prepare then
+        ok = pcall(prepare)
+    end
+    if ok and p.overlay and p.active then ok, rows = pcall(p.rows) end
     p.drawing = nil
     if not p.overlay or not p.active then return nil,"INACTIVE" end
     local updated, reason
@@ -63,5 +77,5 @@ end
 
 function NS.ReleaseRows(p)
     NS.overlay.Close(p.overlay)
-    p.overlay, p.recheck = nil, nil
+    p.overlay, p.recheck, p.combatError, p.resume = nil, nil, nil, nil
 end

@@ -444,6 +444,80 @@ class ConnectTests(unittest.TestCase):
             assert(status()=="QUARANTINED" and api.GetPluginStatus(meta.id).failures==3)
         """)
 
+    def test_target_filter_lifecycle_and_current_layout(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            meta.logicalSourceId="tracker:sample"
+            meta.capabilities={"trackerOverlay"}
+            local targets,old,ctx
+            local calls={}
+            local function note(s) calls[#calls+1]=s end
+            adapter.OnEnable=function(c) ctx=c end
+            adapter.IsCurrent=function() return true end
+            adapter.GetRows=function() note("read");return {} end
+            adapter.OnTargetsChanged=function() note("changed"); ctx.SyncRows() end
+            adapter.OnCombatStart=function() note("enter") end
+            adapter.OnCombatEnd=function() note("leave");ctx.SyncRows() end
+            local service={
+                Open=function(_,valid,id,fn) targets=fn; return {} end,
+                Update=function() return true end,Close=function() end,
+                HasTarget=function(id,ready) return id==17 and ready==true end
+            }
+            assert(api.RegisterEngine({api=engine,apiMajor=1,apiMinor=0,
+                capabilities=engine.GetCapabilities(),overlays=service}))
+            NextAPI=engine
+            login()
+            register()
+            assert(ctx.HasTarget(17,true) and not ctx.HasTarget(17,false))
+            calls={}
+            targets()
+            combat=true;event("PLAYER_REGEN_DISABLED")
+            assert(not ctx.SyncRows())
+            combat=false;event("PLAYER_REGEN_ENABLED")
+            assert(table.concat(calls,",")=="changed,read,enter,leave,read",table.concat(calls,","))
+            old=ctx
+            assert(api.SetPluginEnabled(handle,false))
+            calls={}
+            targets()
+            assert(#calls==0 and not old.HasTarget(17,true))
+            assert(api.SetPluginEnabled(handle,true))
+            assert(ctx~=old and ctx.HasTarget(17,true) and not old.HasTarget(17,true))
+        """)
+
+    def test_failed_combat_recovery_retries_the_layout_hook_before_reading(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            meta.logicalSourceId="tracker:sample"
+            meta.capabilities={"trackerOverlay"}
+            local paused,resumes,updates=false,0,0
+            adapter.OnCombatStart=function() paused=true end
+            adapter.OnCombatEnd=function()
+                resumes=resumes+1
+                if resumes==1 then error("host refreshing") end
+                paused=false
+            end
+            adapter.IsCurrent=function() return true end
+            adapter.GetRows=function()
+                assert(not paused,"stale layout")
+                return {{rowId="a",questID=7,x=90,y=150,size=16}}
+            end
+            local service={Open=function() return {} end,
+                Update=function(_,rows) updates=#rows;return true end,Close=function() end}
+            assert(api.RegisterEngine({api=engine,apiMajor=1,apiMinor=0,
+                capabilities=engine.GetCapabilities(),overlays=service}))
+            NextAPI=engine
+            login()
+            register()
+            assert(updates==1)
+            combat=true;event("PLAYER_REGEN_DISABLED")
+            combat=false;event("PLAYER_REGEN_ENABLED")
+            assert(updates==0 and status()=="ERROR" and resumes==1)
+            flush()
+            assert(updates==1 and status()=="ACTIVE" and resumes==2)
+        """)
+
     def test_tracker_recovery_after_recycling_and_combat_is_bounded(self):
         self.plugin()
         self.lua.execute("""

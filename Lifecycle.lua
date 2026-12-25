@@ -178,6 +178,13 @@ function NS.OnEvent(_,event,name)
         for _,p in ipairs(NS.plugins) do
             if p.state == "WAITING_UPSTREAM" then NS.api.Invalidate(p.handle,"host_ready") end
         end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        for _,p in ipairs(NS.plugins) do
+            if p.active and p.scope == "tracker" then
+                p.resume = p.combatEnd
+                if p.combatStart and not pcall(p.combatStart) then p.combatError = true end
+            end
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         NS.Start()
     elseif event == "PLAYER_LOGOUT" then

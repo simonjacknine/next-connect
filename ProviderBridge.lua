@@ -58,6 +58,13 @@ function NS.Context(p,epoch)
             if live() and p.rows then return NS.SyncRows(p) end
             return nil,"STALE_GENERATION"
         end}
+    if p.scope == "tracker" and NS.overlay and type(NS.overlay.HasTarget)=="function" then
+        ctx.HasTarget=function(id,turnIn)
+            if not live() or not NS.Integer(id,1,2147483647) or not NS.Readable(turnIn)
+                or (turnIn~=nil and type(turnIn)~="boolean") then return false end
+            return NS.overlay.HasTarget(id,turnIn==true) == true
+        end
+    end
     if p.scope == "guide" and NS.guideQueries then
         local function guard(query)
             return function(...)

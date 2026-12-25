@@ -16,6 +16,11 @@ local function describe(m,a)
         or type(a.GetRows) ~= "function") then return nil,"INVALID_ADAPTER" end
     if (a.OnEnable ~= nil and type(a.OnEnable) ~= "function")
         or (a.OnDisable ~= nil and type(a.OnDisable) ~= "function") then return nil,"INVALID_ADAPTER" end
+    if scope == "tracker" then
+        for _, name in ipairs({"OnTargetsChanged","OnCombatStart","OnCombatEnd"}) do
+            if a[name] ~= nil and type(a[name]) ~= "function" then return nil,"INVALID_ADAPTER" end
+        end
+    end
     local hosts, interfaces = {}, {}
     if (NS.List(m.upstream,8) or 0) == 0 then return nil,"INVALID_HOST" end
     for i, name in ipairs(m.upstream) do
@@ -36,7 +41,8 @@ local function describe(m,a)
     return {id=m.id, logical=m.logicalSourceId, title=m.title or m.id, version=m.version,
         capability=capability, scope=scope, hosts=hosts, interfaces=interfaces, minimum=minimum,
         settings=schema, available=a.IsAvailable, read=a.GetSnapshot, enable=a.OnEnable,
-        disable=a.OnDisable, rows=a.GetRows, current=a.IsCurrent, epoch=0, failures=0}
+        disable=a.OnDisable, targetsChanged=a.OnTargetsChanged,
+        combatStart=a.OnCombatStart, combatEnd=a.OnCombatEnd, rows=a.GetRows, current=a.IsCurrent, epoch=0, failures=0}
 end
 
 function api.RegisterPlugin(metadata, adapter)

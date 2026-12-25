@@ -57,6 +57,18 @@ A tracker declares `trackerOverlay` and `tracker:example`, with `GetRows()` and 
 Call `context.SyncRows()` synchronously from host layout, scroll, resize, row reuse and visibility callbacks. The Core validates row identity again on hover and click. Invalid rows are cleared. During lockdown a secure state driver hides buttons. After combat the adapter supplies fresh geometry. Three consecutive runtime layout failures quarantine the tracker. Core owns the frame pool, click handlers, focus state and macro attributes.
 
 
+### Row eligibility and lifecycle in E06
+
+Use `context.HasTarget(questID, turnIn)` to decide whether to reserve a slot. Pass `true` for a ready quest with a known turn-in NPC. Pass `false` for an active objective. A missing or expired session returns false. This checks Core's current set of IDs and exposes no quest, frame or database object. Rows can carry the boolean `turnIn` to require the matching role. Providers that omit the role retain v1 behavior.
+
+A tracker may implement three optional hooks.
+
+- `OnTargetsChanged()` asks the host to rebuild affected slots when quests gain or lose targets. Ordinary scroll events do not need this hook.
+- `OnCombatStart()` retires transient state and movement handlers. Leave protected operations to Core.
+- `OnCombatEnd()` asks the host for a current layout. A host that needs another frame can return no rows and request a sync from its layout callback. If recovery throws, the next bounded recheck first retries that hook.
+
+Connect calls `GetRows()` after the layout or recovery hook. When the host fires nested layout notifications during a hook, Connect reads the finished layout once. Never send a cached action. A recycled row must pass `IsCurrent` immediately before interaction.
+
 ## Existing preferences in the alpha
 
 Core may attach a private schema-1 projection during engine registration. It maps specific plugin and logical IDs to validated preferences. A missing mapping leaves Connect's namespaced storage in control. The reserved internal key `$enabled` is separate from plugin setting names. Both the Connect manager and the existing NEXT! controls write a projected option through the same Core preferences object. Its current account or character draft determines scope, including a later decision to share settings. A disabled choice and a zero offset survive reloads and package rollback. Plugins only receive copies from the existing public settings calls.
