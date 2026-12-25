@@ -1,0 +1,19 @@
+package-as: NextConnect
+license-output: LICENSE
+manual-changelog:
+  filename: RELEASE.md
+  markup-type: markdown
+plain-copy:
+  - GazetteProvider.lua
+  - LICENSE
+optional-dependencies:
+  - addon-gazette
+ignore:
+  - AGENTS.md
+  - README.md
+  - CHANGELOG.md
+  - RELEASE.md
+  - tools
+  - docs
+  - tests
+  - dist

@@ -1,0 +1,23 @@
+## Interface: 11509, 20506, 50504, 16001, 120107
+## Title: NEXT! Connect
+## Category: Quests
+## Notes: Manage optional NEXT! integrations and check their status.
+## Notes-deDE: Optionale Integrationen für NEXT! verwalten und ihren Status prüfen.
+## Author: jackNine
+## Version: @project-version@
+## X-AddonGazette: 1
+## SavedVariables: NextConnectDB
+## SavedVariablesPerCharacter: NextConnectCharacterDB
+
+#@non-debug@
+# GazetteProvider.lua
+#@end-non-debug@
+Init.lua
+Locale.lua
+PreferenceBridge.lua
+PluginRegistry.lua
+ProviderBridge.lua
+OverlaySupport.lua
+Lifecycle.lua
+IntegrationManager.lua
+ConnectAPI.lua

@@ -1,0 +1,112 @@
+local _, NS = ...
+local function compatible(descriptor)
+    if not NS.Plain(descriptor) or descriptor.apiMajor ~= 1
+        or not NS.Integer(descriptor.apiMinor, 0, 65535) then return end
+    local api = descriptor.api
+    if not NS.Plain(api) or api.apiMajor ~= 1 or api.apiMinor ~= descriptor.apiMinor then return end
+    for name in ("GetAPIVersion GetCapabilities RegisterTargetSource UnregisterTargetSource InvalidateSource " ..
+        "GetTargetSnapshot Subscribe GetIntegrationStatus RegisterUIContribution RegisterActionContribution"):gmatch("%S+") do
+        if type(api[name]) ~= "function" then return end
+    end
+    local major, minor = api.GetAPIVersion()
+    local caps = api.GetCapabilities()
+    if major ~= 1 or minor ~= descriptor.apiMinor or not NS.Plain(caps) or caps.targetSource ~= true
+        or not NS.Plain(descriptor.capabilities) or descriptor.capabilities.targetSource ~= true then return end
+    local preferences = descriptor.preferences
+    if NS.Plain(preferences) and preferences.schema == 1 and type(preferences.Read) == "function"
+        and type(preferences.Write) == "function" then
+        NS.projection = preferences
+        preferences.Changed = NS.PreferenceChanged
+    end
+    if type(descriptor.registerSource) == "function" then NS.registerSource = descriptor.registerSource end
+    local overlays = descriptor.overlays
+    if NS.Plain(overlays) and type(overlays.Open)=="function" and type(overlays.Update)=="function"
+        and type(overlays.Close)=="function" then NS.overlay = overlays end
+    return api
+end
+
+function NS.api.RegisterEngine(descriptor)
+    if NS.engine then return nil, "DUPLICATE_ENGINE" end
+    if NS.state ~= "WAITING_CORE" then return nil, "INCOMPATIBLE" end
+    NS.state = "INCOMPATIBLE"
+    local ok, api = pcall(compatible, descriptor)
+    if not ok or not api then return nil, NS.state end
+    NS.engine, NS.state = api, "READY"
+    -- Core publishes NextAPI only after this call returns.
+    if NS.loggedIn then C_Timer.After(0, NS.Start) end
+    return true
+end
+
+function NS.Current(p,epoch)
+    return p.active and not p.removed and p.epoch == epoch and NS.loggedIn and NS.Enabled(p)
+end
+
+function NS.Context(p,epoch)
+    local function live() return NS.Current(p,epoch) end
+    return {host=p.host, version=p.hostVersion, id=p.id, generation=epoch,
+        GetSettings=function()
+            if live() then return NS.api.GetPluginSettings(p.handle) end
+        end,
+        Invalidate=function(reason,revision)
+            if live() then return NS.api.Invalidate(p.handle,reason,revision) end
+            return nil,"STALE_GENERATION"
+        end,
+        SyncRows=function()
+            if live() and p.rows then return NS.SyncRows(p) end
+            return nil,"STALE_GENERATION"
+        end}
+end
+
+function NS.Attach(p,context,epoch)
+    if p.scope == "tracker" then return NS.AttachRows(p,epoch) end
+    local register = NS.registerSource or NS.engine.RegisterTargetSource
+    local source, reason = register(p.id,{
+        scope=p.scope, logicalSourceId=p.logical, apiMajor=1, minApiMinor=0,
+        capabilities={"targetSource"},
+        IsAvailable=function()
+            if not NS.Current(p,epoch) or InCombatLockdown() then return false end
+            return p.available(context)
+        end,
+        GetSnapshot=function(request)
+            if not NS.Current(p,epoch) or InCombatLockdown() then return {status="unavailable", revision=0} end
+            return p.read(context,request)
+        end,
+    })
+    if not source then return nil,reason end
+    p.source = source
+    NS.engine.RegisterUIContribution(source,{id="title",slot="status",label=p.title})
+    return true
+end
+
+function NS.api.Invalidate(handle,reason,revision)
+    local p = NS.Owner(handle)
+    if p and not p.active and not p.busy and (p.state=="WAITING_UPSTREAM" or p.state=="MISSING_HOST") then
+        NS.Reconcile(p)
+        return p.active or nil,p.reason
+    end
+    if not p or not p.active then return nil,"INACTIVE" end
+    if p.scope == "tracker" then return NS.SyncRows(p) end
+    return NS.engine.InvalidateSource(p.source,reason,revision)
+end
+
+function NS.Observe()
+    if NS.stopObserving then return end
+    NS.stopObserving = NS.engine.Subscribe("SOURCE_CHANGED",function(info)
+        local p = NS.byId[info.sourceId]
+        if not p or not p.active or not p.source then return end
+        p.revision = info.revision
+        if info.status == "error" or info.status == "quarantined" then
+            p.failures = p.failures+1
+            if info.status == "quarantined" then
+                NS.Stop(p)
+                NS.Status(p,"QUARANTINED",info.error)
+            else
+                NS.Status(p,"ERROR",info.error)
+            end
+        else
+            p.failures = 0
+            local states = {ready="ACTIVE", unsupported="UNSUPPORTED", degraded="DEGRADED"}
+            NS.Status(p,states[info.status] or "WAITING_UPSTREAM",info.status)
+        end
+    end)
+end

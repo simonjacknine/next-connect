@@ -1,0 +1,64 @@
+# NextConnectAPI 1.0
+
+The framework exports `_G.NextConnectAPI` once. A plugin should declare required dependencies on both `NextConnect` and `QuestTargets`. Only register metadata during file load. Treat published objects as read-only. The APIs use Lua dot calls.
+
+## Startup
+
+`GetAPIVersion()` returns two numbers. `GetEngineStatus()` begins at `WAITING_CORE`. `GetCapabilities()` initially offers only `engineRegistration`. Core supplies a compatible v1 API to `RegisterEngine(descriptor)`. Only one engine is accepted per session. A rejected handshake reports `INCOMPATIBLE`. After `READY` the framework advertises `targetSource`, `settingsContribution` and `diagnostics`. Only a Core with a private overlay service enables `trackerOverlay`. No host adapter runs until login, saved data initialization and compatibility checks.
+
+## Direct example
+
+The example uses a fictional host that exposes a revision and a localized target. Keep the handle private to its owner. An actual adapter must connect or disconnect its event callbacks in the lifecycle methods.
+
+```lua
+local api = NextConnectAPI
+if not api or api.apiMajor ~= 1 then return end
+local active
+local handle, reason = api.RegisterPlugin({
+    id="example.guide", logicalSourceId="guide:example",
+    title="Example Guide", version="1.0.0", apiMajor=1, minApiMinor=0,
+    upstream={"ExampleGuide"}, capabilities={"targetSource"},
+    settings={includeFriendly={kind="boolean", scope="character", default=false}},
+}, {
+    IsAvailable=function() return type(ExampleGuide)=="table" end,
+    OnEnable=function(context) active=context end,
+    OnDisable=function() active=nil end,
+    GetSnapshot=function(context,request)
+        local targets={}
+        if ExampleGuide.name then
+            targets[1]={targetName=ExampleGuide.name, scope="guide",
+                        entityKind="mob", intent="kill"}
+        end
+        return {revision=ExampleGuide.revision, status="ready", candidates=targets}
+    end,
+})
+if not handle then return nil, reason end
+local function changed(revision)
+    if active then return active.Invalidate("guide_step", revision) end
+end
+return changed, function() return api.UnregisterPlugin(handle) end
+```
+
+## Registration and updates
+
+- `RegisterPlugin(metadata, adapter)` accepts a unique lowercase dotted ID, logical source, numeric API contract, three-part numeric version, optional title, one to eight host addon names, one supported capability and optional settings. `interfaces` restricts client interface numbers. `minHostVersion` requires a numeric three-part host version. Probe host capabilities with `IsAvailable` even after version checks.
+- One active owner per logical ID. Up to 32 registrations. Each activation gets a fresh context. `OnEnable(context)` may return false to reject activation. `OnDisable()` should detach observers and release resources even if activation failed partway. Permanently hooked callbacks must use their original context. Retired callbacks are inert.
+- `Invalidate(handle,reason[,revision])` schedules source work, or rechecks a waiting host on a readiness signal. Active adapter callbacks should use `context.Invalidate(reason, revision)`. The engine coalesces requests. Only `ready` with an empty list represents a successful empty result. Read `docs/architecture/e02.md` in the matching Core checkout for scopes, limits and failure handling.
+- `SetPluginEnabled(handle,boolean)` persists the account choice unless the engine projects an existing option with its own scope. `RetryPlugin(handle)` rechecks compatibility and activates a fresh generation if possible. `UnregisterPlugin(handle)` retires the handle and owned subscriptions immediately. Protected cleanup and replacement wait until combat ends.
+- `GetPluginSettings(handle)` and `context.GetSettings()` return copies. `UpdatePluginSetting(handle,key,value)` validates declared keys and invalidates the owning source. Use `scope="account"` or `"character"` with `kind="boolean"`, `"string"` (120 bytes) or `"integer"` (explicit min/max). Up to 32 keys. Saved data uses schema 1 in `NextConnectDB` and `NextConnectCharacterDB`. A newer schema blocks activation and preserves the data.
+- `GetPluginStatus(id)` and `GetPluginSnapshot()` return diagnostic copies. `Subscribe(event,callback[,handle])` returns an unsubscribe function. Supported events are `ENGINE_READY`, `PLUGIN_STATUS` and `SETTINGS_CHANGED`. Use the optional handle to tie cleanup to registration. Listener errors are isolated. Diagnostic output stays local.
+
+## Tracker overlays
+
+A tracker declares `trackerOverlay` and `tracker:example`, with `GetRows()` and `IsCurrent(rowId,questID)` in place of `GetSnapshot`. No artificial target source is needed.
+
+`GetRows()` returns up to 32 visible rows. Each row has a unique string `rowId`, positive `questID`, center coordinates `x,y` relative to UIParent's bottom left and square `size` from 8 to 64 in UIParent units. Optional `level` and `strata` control placement. Never pass frames or script or macro strings. Report an empty list for a detached view.
+
+Call `context.SyncRows()` synchronously from host layout, scroll, resize, row reuse and visibility callbacks. The Core validates row identity again on hover and click. Invalid rows are cleared. During lockdown a secure state driver hides buttons. After combat the adapter supplies fresh geometry. Three consecutive runtime layout failures quarantine the tracker. Core owns the frame pool, click handlers, focus state and macro attributes.
+
+
+## Existing preferences in the alpha
+
+Core may attach a private schema-1 projection during engine registration. It maps specific plugin and logical IDs to validated preferences. A missing mapping leaves Connect's namespaced storage in control. The reserved internal key `$enabled` is separate from plugin setting names. Both the Connect manager and the existing NEXT! controls write a projected option through the same Core preferences object. Its current account or character draft determines scope, including a later decision to share settings. A disabled choice and a zero offset survive reloads and package rollback. Plugins only receive copies from the existing public settings calls.
+
+A host that has loaded but is still initializing may signal readiness through its registered handle. Connect also rechecks waiting adapters on `PLAYER_ENTERING_WORLD`. This event does no extra work for an active adapter. The engine can reserve logical sources for a specific plugin through the private registration channel. A public source registration cannot acquire a reserved slot.

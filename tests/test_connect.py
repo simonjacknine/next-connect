@@ -1,0 +1,482 @@
+"""Run the product's actual TOC in Lua 5.1 with a minimal WoW client."""
+from pathlib import Path
+import unittest
+
+from lupa.lua51 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ConnectTests(unittest.TestCase):
+    def setUp(self):
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute((ROOT / "tests/client.lua").read_text())
+        self.lua.execute("private={}")
+        for line in (ROOT / 'NextConnect.toc').read_text().splitlines():
+            if line.endswith('.lua') and not line.startswith('#'):
+                self.lua.execute('assert(loadstring(...))("NextConnect",private)', (ROOT / line).read_text())
+        self.lua.execute('api=NextConnectAPI')
+
+    def test_projection_preserves_false_and_notifies_in_both_directions(self):
+        self.lua.execute("""
+            local saved={["$enabled"]=false, offset=-19}
+            local bridge={schema=1}
+            function bridge.Read(id,logical,key)
+                if id=="example.one" and logical=="guide:example" then return saved[key] end
+            end
+            function bridge.Write(id,logical,key,value)
+                saved[key]=value
+                bridge.Changed(id,key)
+                return true
+            end
+            assert(api.RegisterEngine({apiMajor=1,apiMinor=0,api=engine,
+                capabilities=engine.GetCapabilities(),preferences=bridge}))
+            NextAPI=engine
+            loaded.Host=true
+            login()
+            local h=assert(api.RegisterPlugin({
+                id="example.one",logicalSourceId="guide:example",apiMajor=1,minApiMinor=0,
+                version="1.0.0",upstream={"Host"},capabilities={"targetSource"},
+                settings={offset={kind="integer",min=-240,max=240,scope="account",default=35}}
+            }, {IsAvailable=function() return true end, GetSnapshot=function() end}))
+            local function state() return api.GetPluginStatus("example.one").state end
+            assert(state()=="USER_DISABLED", state())
+            assert(api.GetPluginSettings(h).offset==-19)
+            assert(api.SetPluginEnabled(h,true) and saved["$enabled"] and state()=="ACTIVE")
+            local events=0
+            api.Subscribe("SETTINGS_CHANGED",function() events=events+1 end)
+            assert(api.UpdatePluginSetting(h,"offset",0) and saved.offset==0 and events==1)
+            assert(not api.UpdatePluginSetting(h,"offset",241) and saved.offset==0)
+            saved["$enabled"]=false
+            bridge.Changed("example.one","$enabled")
+            assert(state()=="USER_DISABLED" and not next(NextConnectDB.plugins))
+            assert(not next(NextConnectCharacterDB.plugins))
+        """)
+
+    def test_waiting_without_core_or_saved_variables(self):
+        self.lua.execute("""
+            assert(not NextConnectDB and not NextConnectCharacterDB)
+            assert(api.GetEngineStatus()=="WAITING_CORE" and not api.GetCapabilities().targetSource)
+            assert(api.GetCapabilities().engineRegistration and #timers==0)
+            login()
+            assert(api.GetEngineStatus()=="WAITING_CORE" and not NextAPI and #timers==0)
+            assert(page and #api.GetPluginSnapshot()==0)
+        """)
+
+    def test_handshake_capabilities_and_duplicates(self):
+        self.lua.execute("""
+            local major,minor=api.GetAPIVersion()
+            assert(major==1 and minor==0 and handshake())
+            assert(api.GetEngineStatus()=="READY" and api.GetCapabilities().targetSource)
+            local copy=api.GetCapabilities()
+            copy.targetSource=false
+            local ok,reason=handshake()
+            assert(not ok and reason=="DUPLICATE_ENGINE" and api.GetCapabilities().targetSource)
+            login()
+            assert(#timers==0 and next(sources)==nil)
+        """)
+
+    def test_incompatible_engine(self):
+        self.lua.execute("""
+            engine.GetAPIVersion=function() return 2,0 end
+            assert(not handshake() and api.GetEngineStatus()=="INCOMPATIBLE")
+            assert(not api.GetCapabilities().targetSource)
+        """)
+
+    def plugin(self):
+        self.lua.execute("""
+            probes,enables,disables,reads=0,0,0,0
+            meta={id="sample.guide",logicalSourceId="guide:sample",title="Sample",
+                apiMajor=1,minApiMinor=0,version="1.0.0",upstream={"SampleHost"},
+                minHostVersion="2.9.9",interfaces={16001},capabilities={"targetSource"},
+                settings={zone={kind="boolean",scope="character",default=true},
+                    size={kind="integer",scope="account",default=4,min=1,max=7}}}
+            adapter={
+                IsAvailable=function(ctx)
+                    assert(not combat and ctx.host=="SampleHost")
+                    probes=probes+1
+                    return supported~=false
+                end,
+                OnEnable=function(ctx)
+                    assert(not combat)
+                    enables=enables+1
+                    context=ctx
+                end,
+                OnDisable=function() assert(not combat); disables=disables+1 end,
+                GetSnapshot=function(ctx)
+                    reads=reads+1
+                    return {revision=1,status="ready",candidates={}}
+                end,
+            }
+            function register() handle=assert(api.RegisterPlugin(meta,adapter)) end
+            function status() return api.GetPluginStatus("sample.guide").state end
+        """)
+
+    def test_registration_late_host_and_disable(self):
+        self.plugin()
+        self.lua.execute("""
+            register()
+            assert(status()=="WAITING_CORE" and probes==0)
+            assert(handshake())
+            assert(not api.RegisterPlugin(meta,adapter))
+            meta.id="other.guide"
+            assert(not api.RegisterPlugin(meta,adapter))
+            login()
+            assert(status()=="MISSING_HOST" and probes==0)
+            event("ADDON_LOADED","Unrelated")
+            assert(probes==0)
+            event("ADDON_LOADED","SampleHost")
+            assert(status()=="ACTIVE" and enables==1 and reads==0)
+            local read=sources["sample.guide"].GetSnapshot
+            assert(read({}).status=="ready" and reads==1)
+            assert(context.Invalidate("step",2) and invalidations==1)
+            local stale=context
+            assert(api.SetPluginEnabled(handle,false))
+            assert(status()=="USER_DISABLED" and not sources["sample.guide"] and disables==1)
+            assert(not stale.Invalidate("old") and read({}).status~="ready" and reads==1)
+            assert(api.SetPluginEnabled(handle,true) and status()=="ACTIVE")
+            assert(enables==2 and not stale.Invalidate("old"))
+            assert(api.UnregisterPlugin(handle) and not api.UnregisterPlugin(handle))
+            assert(not api.GetPluginStatus("sample.guide") and not api.Invalidate(handle,"late"))
+        """)
+
+    def test_waiting_core_never_probes_and_late_engine_starts_once(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            register()
+            login()
+            assert(probes==0 and status()=="WAITING_CORE")
+            assert(handshake() and probes==0)
+            flush()
+            assert(status()=="ACTIVE" and enables==1)
+        """)
+
+    def test_version_capability_and_flavor_rejections(self):
+        self.plugin()
+        self.lua.execute("""
+            assert(handshake())
+            loaded.SampleHost=true
+            login()
+            for k,bad in pairs({apiMajor=2,minApiMinor=1,capabilities={"scripts"},version="1x",id="bad id"}) do
+                local previous=meta[k]
+                meta[k]=bad
+                assert(not api.RegisterPlugin(meta,adapter),k)
+                meta[k]=previous
+            end
+            meta.interfaces={11509}
+            register()
+            assert(status()=="UNSUPPORTED" and probes==0)
+            assert(api.UnregisterPlugin(handle))
+            meta.interfaces={16001}
+            hostVersion="2.9.8"
+            register()
+            assert(status()=="UNSUPPORTED" and probes==0)
+            hostVersion="2.10.0"
+            assert(api.RetryPlugin(handle))
+            assert(status()=="ACTIVE" and enables==1)
+        """)
+
+    def test_combat_disable_and_delayed_unregister(self):
+        self.plugin()
+        self.lua.execute("""
+            assert(handshake())
+            loaded.SampleHost=true
+            login()
+            combat=true
+            register()
+            assert(status()=="PENDING_COMBAT" and enables==0)
+            combat=false
+            event("PLAYER_REGEN_ENABLED")
+            assert(status()=="ACTIVE" and enables==1)
+            local old=context
+            combat=true
+            assert(api.SetPluginEnabled(handle,false))
+            assert(status()=="PENDING_COMBAT" and not old.Invalidate("stale"))
+            assert(not next(sources) and disables==0)
+            combat=false
+            event("PLAYER_REGEN_ENABLED")
+            assert(disables==1 and status()=="USER_DISABLED")
+            assert(api.SetPluginEnabled(handle,true))
+            combat=true
+            local oldHandle=handle
+            assert(api.UnregisterPlugin(handle))
+            assert(not api.RegisterPlugin(meta,adapter) and not next(sources))
+            combat=false
+            event("PLAYER_REGEN_ENABLED")
+            assert(disables==2)
+            register()
+            assert(not api.UnregisterPlugin(oldHandle) and enables==3)
+        """)
+
+    def test_scoped_settings_and_callback_isolation(self):
+        self.plugin()
+        self.lua.execute("""
+            local changes=0
+            assert(handshake())
+            loaded.SampleHost=true
+            register()
+            assert(not api.GetPluginSettings(handle) and not NextConnectDB)
+            login()
+            api.Subscribe("SETTINGS_CHANGED",function() error("broken consumer") end)
+            local cancel=api.Subscribe("SETTINGS_CHANGED",function(info)
+                changes=changes+1; info.id="modified"
+            end,handle)
+            local settings=api.GetPluginSettings(handle)
+            assert(settings.size==4 and settings.zone)
+            settings.size=99
+            assert(api.GetPluginSettings(handle).size==4)
+            assert(not api.UpdatePluginSetting({},"zone",true))
+            assert(not api.UpdatePluginSetting(handle,"unknown",7))
+            assert(not api.UpdatePluginSetting(handle,"size",8))
+            assert(not api.UpdatePluginSetting(handle,"zone",0))
+            assert(api.UpdatePluginSetting(handle,"zone",false))
+            assert(api.UpdatePluginSetting(handle,"size",7))
+            assert(changes==2 and not api.GetPluginSettings(handle).zone)
+            assert(NextConnectDB.plugins["sample.guide"].values.size==7)
+            assert(NextConnectCharacterDB.plugins["sample.guide"].values.zone==false)
+            cancel()
+            assert(api.UpdatePluginSetting(handle,"size",6) and changes==2)
+            local snap=api.GetPluginSnapshot()
+            snap[1].state="bad"
+            assert(status()=="ACTIVE" and invalidations==3)
+        """)
+
+    def test_failed_enable_cleans_up_and_retries(self):
+        self.plugin()
+        self.lua.execute("""
+            assert(handshake())
+            loaded.SampleHost=true
+            login()
+            local healthy=adapter.OnEnable
+            adapter.OnEnable=function() error("private detail") end
+            register()
+            assert(status()=="ERROR" and not next(sources) and disables==1)
+            assert(api.GetPluginStatus("sample.guide").reason=="ENABLE_FAILED")
+            assert(api.UnregisterPlugin(handle))
+            adapter.OnEnable=healthy
+            register()
+            assert(status()=="ACTIVE")
+        """)
+
+    def test_manager_controls_paging_and_waiting_help(self):
+        self.plugin()
+        self.lua.execute("""
+            login()
+            assert(private.page==page and page.status.text:find("NEXT!",1,true))
+            SlashCmdList.NEXTCONNECT("")
+            assert(opened==5)
+            assert(handshake())
+            flush()
+            assert(page.empty.shown)
+            loaded.SampleHost=true
+            for i=1,7 do
+                meta.id="sample.guide"..i
+                meta.logicalSourceId="guide:sample"..i
+                register()
+            end
+            assert(not page.empty.shown and page.rows[1].title.text:find("Sample",1,true))
+            page.rows[1].toggle:OnClick()
+            assert(api.GetPluginStatus("sample.guide1").state=="USER_DISABLED")
+            page.forward:OnClick()
+            assert(page.rows[1].handle==handle)
+            page.rows[1].toggle:OnClick()
+            assert(api.GetPluginStatus(meta.id).state=="USER_DISABLED")
+            page.back:OnClick()
+            page.rows[1].toggle:OnClick()
+            assert(api.GetPluginStatus("sample.guide1").state=="ACTIVE")
+            SlashCmdList.NEXTCONNECT("status")
+            assert(#messages>0)
+        """)
+
+    def test_locale_keys_and_unavailable_manager(self):
+        self.lua.execute("""
+            for _,locale in ipairs({"deDE","enUS","esES","esMX","frFR","itIT","ptBR","trTR",
+                                    "ruRU","zhCN","zhTW","jaJP","koKR"}) do
+                local l=private.Locale(locale)
+                for k,v in pairs(private.Locale("enUS")) do assert(type(l[k])=="string" and #l[k]>0,k) end
+            end
+            Settings=nil
+            login()
+            SlashCmdList.NEXTCONNECT("")
+            assert(#messages>0)
+        """)
+
+    def test_late_initialization_retries_only_waiting_hosts_on_entering_world(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            supported=false
+            assert(handshake())
+            login()
+            register()
+            assert(status()=="WAITING_UPSTREAM")
+            supported=true
+            event("PLAYER_ENTERING_WORLD")
+            assert(status()=="ACTIVE" and enables==1)
+            event("PLAYER_ENTERING_WORLD")
+            assert(enables==1 and invalidations==0)
+            api.SetPluginEnabled(handle,false)
+            event("PLAYER_ENTERING_WORLD")
+            assert(enables==1 and status()=="USER_DISABLED")
+        """)
+
+    def test_waiting_host_refreshes_when_it_signals_ready(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            supported=false
+            assert(handshake())
+            login()
+            register()
+            assert(status()=="WAITING_UPSTREAM")
+            supported=true
+            assert(api.Invalidate(handle,"host_ready"))
+            assert(status()=="ACTIVE" and enables==1)
+        """)
+
+    def test_reentrant_and_retired_callbacks_cannot_duplicate_ownership(self):
+        self.plugin()
+        self.lua.execute("""
+            assert(handshake())
+            loaded.SampleHost=true
+            login()
+            register()
+            assert(enables==1)
+            local read=sources["sample.guide"].GetSnapshot
+            assert(api.RetryPlugin(handle))
+            assert(read({}).status~="ready" and reads==0)
+            assert(api.UnregisterPlugin(handle))
+            register()
+            assert(api.GetPluginStatus(meta.id).generation>1)
+        """)
+
+    def test_prelogin_activation_preserves_registration_order(self):
+        self.plugin()
+        self.lua.execute("""
+            local order={}
+            adapter.OnEnable=function(ctx) order[#order+1]=ctx.id end
+            loaded.SampleHost=true
+            assert(handshake())
+            for i=1,3 do
+                meta.id="demo.guide"..i
+                meta.logicalSourceId="guide:demo"..i
+                register()
+            end
+            login()
+            assert(table.concat(order,",")=="demo.guide1,demo.guide2,demo.guide3")
+        """)
+
+    def test_alias_locales_and_newer_settings_are_preserved(self):
+        self.lua.execute("""
+            assert(private.Locale("ptPT").empty==private.Locale("ptBR").empty)
+            NextConnectDB={schema=2,plugins="future"}
+            assert(handshake())
+            login()
+            assert(NextConnectDB.schema==2 and NextConnectDB.plugins=="future")
+        """)
+
+    def test_loading_is_not_loaded(self):
+        self.plugin()
+        self.lua.execute("""
+            assert(handshake())
+            C_AddOns.IsAddOnLoaded=function(name) return true,loaded[name] or false end
+            login()
+            register()
+            assert(status()=="MISSING_HOST" and probes==0)
+            event("ADDON_LOADED","SampleHost")
+            assert(probes==1 and status()=="ACTIVE")
+        """)
+
+    def test_manager_noop_in_combat_and_source_statuses(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            assert(handshake())
+            register()
+            login()
+            combat=true
+            assert(api.SetPluginEnabled(handle,true))
+            combat=false
+            event("PLAYER_REGEN_ENABLED")
+            assert(status()=="ACTIVE" and enables==1)
+            function report(state)
+                deliver("SOURCE_CHANGED",{sourceId=meta.id,status=state})
+            end
+            report("unsupported")
+            assert(status()=="UNSUPPORTED")
+            report("degraded")
+            assert(status()=="DEGRADED")
+            report("error");report("error");report("quarantined")
+            assert(status()=="QUARANTINED" and api.GetPluginStatus(meta.id).failures==3)
+        """)
+
+    def test_tracker_recovery_after_recycling_and_combat_is_bounded(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            meta.logicalSourceId="tracker:sample"
+            meta.capabilities={"trackerOverlay"}
+            local check, bad, reads = nil,false,0
+            adapter.IsCurrent=function() return false end
+            adapter.GetRows=function()
+                reads=reads+1
+                if bad then error("host") end
+                return {}
+            end
+            local service={Open=function(_,valid) check=valid; return {} end,
+                           Update=function() return true end,Close=function() end}
+            assert(api.RegisterEngine({api=engine,apiMajor=1,apiMinor=0,
+                capabilities=engine.GetCapabilities(),overlays=service}))
+            NextAPI=engine
+            login()
+            register()
+            local prior=reads
+            assert(not check("a",1) and not check("a",1) and #timers==1 and prior==reads)
+            flush()
+            assert(reads==prior+1 and #timers==0)
+            bad=true
+            event("PLAYER_REGEN_ENABLED")
+            assert(status()=="ERROR" and #timers==1)
+            bad=false
+            flush()
+            assert(status()=="ACTIVE")
+            bad=true
+            event("PLAYER_REGEN_ENABLED")
+            flush()
+            assert(status()=="ERROR" and #timers==0)
+            event("PLAYER_REGEN_ENABLED")
+            assert(status()=="QUARANTINED" and disables==1)
+            prior=reads
+            flush()
+            assert(prior==reads and #timers==0)
+        """)
+
+    def test_repeated_layout_errors_quarantine_and_cleanup(self):
+        self.plugin()
+        self.lua.execute("""
+            loaded.SampleHost=true
+            meta.logicalSourceId="tracker:sample"
+            meta.capabilities={"trackerOverlay"}
+            adapter.IsCurrent=function() return true end
+            local bad=false
+            adapter.GetRows=function()
+                if bad then error("host") end
+                return {}
+            end
+            local closed=0
+            local service={Open=function() return {} end, Update=function() return true end,
+                           Close=function() closed=closed+1 end}
+            assert(api.RegisterEngine({api=engine,apiMajor=1,apiMinor=0,
+                capabilities=engine.GetCapabilities(),overlays=service}))
+            NextAPI=engine
+            login()
+            register()
+            bad=true
+            assert(not context.SyncRows() and status()=="ERROR")
+            assert(not context.SyncRows())
+            assert(not context.SyncRows() and status()=="QUARANTINED" and closed==1)
+            assert(disables==1 and not context.SyncRows())
+            bad=false
+            assert(api.RetryPlugin(handle) and status()=="ACTIVE")
+        """)
