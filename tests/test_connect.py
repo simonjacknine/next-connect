@@ -17,6 +17,59 @@ class ConnectTests(unittest.TestCase):
                 self.lua.execute('assert(loadstring(...))("NextConnect",private)', (ROOT / line).read_text())
         self.lua.execute('api=NextConnectAPI')
 
+    def test_picker_bridges_are_private_and_revoke_callbacks(self):
+        self.lua.execute("""
+            local service, current, previous, nav, count, refresh = {},nil,nil,nil,0,0
+            local hooks = {}
+            function service.Open(key,id,bound)
+                hooks[key]=bound
+                return {Refresh=function() refresh=refresh+1 end, Close=function() hooks[key]=nil end}
+            end
+            assert(api.RegisterEngine({apiMajor=1, apiMinor=0, api=engine,
+                capabilities=engine.GetCapabilities(), picker=service}))
+            NextAPI=engine
+            loaded.Host=true
+            login()
+            assert(api.GetCapabilities().navigation and api.GetCapabilities().launcherBridge)
+            local function register(kind,cap,adapter)
+                adapter.IsAvailable=function() return true end
+                return api.RegisterPlugin({
+                    id="example."..kind,logicalSourceId=kind..":one",apiMajor=1,minApiMinor=0,
+                    version="1.0.0",upstream={"Host"},capabilities={cap}
+                },adapter)
+            end
+            assert(not register("launcher","launcherBridge",{GetSnapshot=function() end}))
+            assert(not register("navigation","navigation",{}))
+            local handle=assert(register("launcher","launcherBridge",{
+                OnEnable=function(ctx) current=ctx end,
+                GetLaunchers=function(ctx) assert(ctx==current); return {} end,
+            }))
+            local old=hooks["launcher:one"]
+            assert(old.GetLaunchers() and not old.Navigate and current.IsCurrent())
+            assert(register("navigation","navigation",{
+                OnEnable=function(ctx) nav=ctx end,
+                Navigate=function(ctx,r) assert(ctx==nav and r.mapID==1); count=count+1; return true end,
+            }))
+            local route=hooks["navigation:one"]
+            assert(not nav.SyncLaunchers and not api.Navigate and not route.GetLaunchers)
+            assert(route.Navigate({mapID=1}) and count==1)
+            local calls=refresh
+            current.SyncLaunchers()
+            assert(refresh==calls+1)
+            combat=true
+            assert(not route.Navigate({mapID=1}) and not old.GetLaunchers())
+            current.SyncLaunchers()
+            assert(api.SetPluginEnabled(handle,false))
+            assert(not current.IsCurrent() and not hooks["launcher:one"])
+            combat=false
+            previous=current
+            assert(api.SetPluginEnabled(handle,true) and current~=previous)
+            local n=refresh
+            previous.SyncLaunchers()
+            assert(not old.GetLaunchers() and count==1 and refresh==n)
+            assert(hooks["launcher:one"].GetLaunchers())
+        """)
+
     def test_resource_callbacks_are_bound_to_live_owners(self):
         self.lua.execute("""
             local rs, farm, called

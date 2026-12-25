@@ -1,6 +1,7 @@
 local _, NS = ...
 local api = NS.api
-local scopes = {quest=true, guide=true, personal=true, rare=true, farm=true, tracker=true}
+local scopes = {quest=true, guide=true, personal=true, rare=true, farm=true, tracker=true, launcher=true, navigation=true}
+local services = {tracker="trackerOverlay", launcher="launcherBridge", navigation="navigation"}
 local function describe(m,a)
     if not NS.Plain(m) or not NS.Plain(a) or not NS.Text(m.id,96)
         or not m.id:match("^[a-z][a-z0-9._%-]*%.[a-z0-9_%-]+$") or not NS.Version(m.version)
@@ -9,8 +10,10 @@ local function describe(m,a)
     if m.apiMajor ~= 1 or m.minApiMinor ~= 0 then return nil,"INCOMPATIBLE" end
     local scope = m.logicalSourceId:match("^([a-z]+):[a-z][a-z0-9._%-]*$")
     if not scopes[scope] then return nil,"INVALID_SOURCE" end
-    local capability = scope == "tracker" and "trackerOverlay" or "targetSource"
+    local capability = services[scope] or "targetSource"
     if NS.List(m.capabilities,1) ~= 1 or m.capabilities[1] ~= capability then return nil,"UNSUPPORTED_CAPABILITY" end
+    if capability == "navigation" and type(a.Navigate) ~= "function" then return nil,"INVALID_ADAPTER" end
+    if capability == "launcherBridge" and type(a.GetLaunchers) ~= "function" then return nil,"INVALID_ADAPTER" end
     if capability == "targetSource" and type(a.GetSnapshot) ~= "function" then return nil,"INVALID_ADAPTER" end
     if capability == "trackerOverlay" and (type(a.IsCurrent) ~= "function"
         or type(a.GetRows) ~= "function") then return nil,"INVALID_ADAPTER" end
@@ -45,6 +48,7 @@ local function describe(m,a)
     if not schema then return nil,"INVALID_SETTINGS" end
     return {id=m.id, logical=m.logicalSourceId, title=m.title or m.id, version=m.version,
         capability=capability, scope=scope, hosts=hosts, interfaces=interfaces, minimum=minimum,
+        navigate=a.Navigate, launchers=a.GetLaunchers,
         settings=schema, available=a.IsAvailable, read=a.GetSnapshot, enable=a.OnEnable,
         disable=a.OnDisable, hover=a.GetHover, hoverEvent=a.HoverEvent, syncImport=a.SyncImport, targetsChanged=a.OnTargetsChanged,
         combatStart=a.OnCombatStart, combatEnd=a.OnCombatEnd, rows=a.GetRows, current=a.IsCurrent, epoch=0, failures=0}

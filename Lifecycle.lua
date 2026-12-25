@@ -18,6 +18,10 @@ end
 function NS.Stop(p)
     if p.active then p.epoch = p.epoch+1 end
     p.active = false
+    if p.picker then
+        pcall(p.picker.Close)
+        p.picker = nil
+    end
     if p.resources then
         NS.resources.Close(p.source)
         p.resources = nil
@@ -79,6 +83,10 @@ local function start(p)
             NS.Stop(p)
             return "ERROR","ENABLE_FAILED"
         end
+    end
+    if p.picker and not pcall(p.picker.Refresh) then
+        NS.Stop(p)
+        return "ERROR","PICKER_FAILED"
     end
     if p.scope == "tracker" and not NS.SyncRows(p) then
         NS.Stop(p)

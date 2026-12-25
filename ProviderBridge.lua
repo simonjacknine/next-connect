@@ -26,6 +26,8 @@ local function compatible(descriptor)
     local queries = descriptor.guideQueries
     if NS.Plain(queries) and type(queries.GetQuestTargets) == "function"
         and type(queries.ResolveQuestNPC) == "function" then NS.guideQueries = queries end
+    local picker = descriptor.picker
+    if NS.Plain(picker) and type(picker.Open)=="function" then NS.picker = picker end
     local overlays = descriptor.overlays
     if NS.Plain(overlays) and type(overlays.Open)=="function" and type(overlays.Update)=="function"
         and type(overlays.Close)=="function" then NS.overlay = overlays end
@@ -114,7 +116,36 @@ local function attachResources(p,ctx,epoch)
     end
 end
 
+-- Only Core receives the route callback. The plugin cannot initiate a picker
+-- click, write a secure attribute or keep a service alive after disable/retry.
+local function attachPicker(p,ctx,epoch)
+    ctx.IsCurrent = function() return NS.Current(p,epoch) end
+    local function live() return NS.Current(p,epoch) and not InCombatLockdown() end
+    local hooks = {}
+    if p.scope == "launcher" then
+        hooks.GetLaunchers = function()
+            if live() then return p.launchers(ctx) end
+        end
+        ctx.SyncLaunchers = function(reason)
+            if live() and p.picker then return p.picker.Refresh(NS.Readable(reason) and reason=="move") end
+        end
+    else
+        hooks.Available = function()
+            if live() then return p.available({host=p.host, version=p.hostVersion, id=p.id}) end
+        end
+        hooks.Navigate = function(request)
+            if live() then return p.navigate(ctx,request) end
+        end
+    end
+    local ok,service = pcall(NS.picker.Open,p.logical,p.id,hooks)
+    if not ok or not NS.Plain(service) or type(service.Refresh)~="function"
+        or type(service.Close)~="function" then return nil,"PICKER_UNAVAILABLE" end
+    p.picker = service
+    return true
+end
+
 function NS.Attach(p,context,epoch)
+    if p.scope == "navigation" or p.scope == "launcher" then return attachPicker(p,context,epoch) end
     if p.scope == "tracker" then return NS.AttachRows(p,epoch) end
     local register = NS.registerSource or NS.engine.RegisterTargetSource
     local source, reason = register(p.id,{
@@ -151,6 +182,7 @@ function NS.api.Invalidate(handle,reason,revision)
         return p.active or nil,p.reason
     end
     if not p or not p.active then return nil,"INACTIVE" end
+    if p.picker then return nil,"NOT_A_SOURCE" end
     if p.scope == "tracker" then return NS.SyncRows(p) end
     return NS.engine.InvalidateSource(p.source,reason,revision)
 end

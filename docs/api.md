@@ -97,3 +97,16 @@ The Forever alpha recognizes three first-party `targetSource` adapters. The engi
 Rare snapshots have up to 64 candidates and eight normalized points per candidate. The engine groups target names and keeps the individual provenance records. The same refresh supplies the rare action and the master. An explicit click takes a fresh sample. The existing rare option gates both adapters, while Connect allows each to be disabled separately.
 
 The farming adapter returns an empty candidate array. A successful explicit import adds an `imports` array with up to 256 rows. Each row has a safe `name`, sets of up to 64 positive numeric `ids` and 64 text `zones`, and up to 256 optional `points` with a positive `map`, normalized `x` and `y`, and an optional `zone`. The total limit is 4,096 points. Validation and copying are atomic. Empty or failed requests leave saved targets intact. `NextAPI.GetTargetSnapshot("farm")` exposes the current zone's localized targets, capped at 64. It never includes raw imports or the host's UI tables.
+
+## Picker services in the E08 alpha
+
+An E08 Core offers two private picker services at engine registration. Connect advertises `launcherBridge` and `navigation` only with this handshake. Each plugin registers one capability. It does not enter the targeting queue. Its on/off switch uses Connect's account preference. With the optional host absent the native picker and normal targeting stay available.
+
+| Capability | First-party logical source | Adapter entry point |
+| --- | --- | --- |
+| `launcherBridge` | `launcher:bartender4` | `GetLaunchers(ctx)` returns at most 240 records with a global button name and an optional `horizontal` or `vertical` direction. |
+| `navigation` | `navigation:shortestpathforever` | `Navigate(ctx, request)` receives a validated map ID, two 0–1 coordinates and the localized target name. Only literal `true` confirms acceptance. The second return value `"busy"` preserves the existing route warning. |
+
+The current launcher can call `ctx.SyncLaunchers()` after a layout change or button creation. Use `ctx.SyncLaunchers("move")` for intermediate drag positions. A final full update prepares hidden pages. The Core resolves the frames, reads live action attributes and owns the secure arrow. The adapter only tracks the host's public buttons and bar geometry.
+
+`ctx.IsCurrent()` is scoped to one activation. Connect rejects stale calls and requests during combat. Disabling a plugin revokes the service immediately. Protected controls refresh after combat. No navigation requests are queued. Only a deliberate picker click can make a route request. Probing availability, reloading settings, changing zone and enabling the plugin never start or cancel a route.

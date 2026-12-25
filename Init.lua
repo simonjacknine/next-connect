@@ -28,6 +28,7 @@ function NS.Capabilities()
     if NS.state == "READY" then
         caps.targetSource = true
         caps.trackerOverlay = NS.overlay ~= nil
+        if NS.picker then caps.launcherBridge, caps.navigation = true,true end
         caps.settingsContribution = true
         caps.diagnostics = true
     end
