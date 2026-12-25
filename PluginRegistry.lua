@@ -21,6 +21,11 @@ local function describe(m,a)
             if a[name] ~= nil and type(a[name]) ~= "function" then return nil,"INVALID_ADAPTER" end
         end
     end
+    if scope == "rare" or scope == "farm" then
+        for _, name in ipairs({"GetHover","HoverEvent","SyncImport"}) do
+            if a[name] ~= nil and type(a[name]) ~= "function" then return nil,"INVALID_ADAPTER" end
+        end
+    end
     local hosts, interfaces = {}, {}
     if (NS.List(m.upstream,8) or 0) == 0 then return nil,"INVALID_HOST" end
     for i, name in ipairs(m.upstream) do
@@ -41,7 +46,7 @@ local function describe(m,a)
     return {id=m.id, logical=m.logicalSourceId, title=m.title or m.id, version=m.version,
         capability=capability, scope=scope, hosts=hosts, interfaces=interfaces, minimum=minimum,
         settings=schema, available=a.IsAvailable, read=a.GetSnapshot, enable=a.OnEnable,
-        disable=a.OnDisable, targetsChanged=a.OnTargetsChanged,
+        disable=a.OnDisable, hover=a.GetHover, hoverEvent=a.HoverEvent, syncImport=a.SyncImport, targetsChanged=a.OnTargetsChanged,
         combatStart=a.OnCombatStart, combatEnd=a.OnCombatEnd, rows=a.GetRows, current=a.IsCurrent, epoch=0, failures=0}
 end
 

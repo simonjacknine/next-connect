@@ -83,3 +83,17 @@ A guide can use two optional context functions during its own synchronous `GetSn
 - `context.ResolveQuestNPC(questID, name, role)` returns a localized name and NPC ID when QuestieDB can verify them. It checks matching quest NPCs first. A nil quest ID requests the name lookup alone.
 
 The functions expire on disable, reject combat and return nil outside the snapshot. A snapshot has up to 192 lookups across the three roles and can return up to 64 candidates. Return names, IDs and normalized coordinates only. The caller never receives Core tables, database records or host macros. Set `explicitFriendly=true` only when the guide identifies a friendly source even though the same name is a native quest target.
+
+## Rare and farming sources in the E07 alpha
+
+The Forever alpha recognizes three first-party `targetSource` adapters. The engine grants the following functions only after matching the owner, logical ID and live registration handle. `context.IsCurrent()` checks the activation generation. The other functions also reject calls in combat. A retained function cannot act on a newer registration. Host-specific hooks stay in the plugin. Only Core writes macros or creates protected targeting buttons.
+
+| Source | Context and adapter functions |
+| --- | --- |
+| `rare:rarescanner` | `ZoneMode()` returns the shared search mode. `GetMarks()` and `SaveMarks(marks)` exchange copies of localized character marks. `ProviderRevision()` changes when the optional database changes. `NpcMapPoints(npcID,mapID)` returns normalized map coordinates with a budget of eight queries per frame. `Hover(pulse)` requests a fresh `GetHover(context)` result. `HoverEvent(context,event)` forwards enter, leave and clear. |
+| `rare:silverdragon` | `ZoneMode()` selects zone search or the focused rare. The two providers have independent handles, caches and error states. |
+| `farm:itemtree` | `SyncImport(context)` updates the unprotected import control. `ImportLabel()` returns the localized tooltip. The control calls `Import()` on a user click. This is the only request with `request.import == true`. |
+
+Rare snapshots have up to 64 candidates and eight normalized points per candidate. The engine groups target names and keeps the individual provenance records. The same refresh supplies the rare action and the master. An explicit click takes a fresh sample. The existing rare option gates both adapters, while Connect allows each to be disabled separately.
+
+The farming adapter returns an empty candidate array. A successful explicit import adds an `imports` array with up to 256 rows. Each row has a safe `name`, sets of up to 64 positive numeric `ids` and 64 text `zones`, and up to 256 optional `points` with a positive `map`, normalized `x` and `y`, and an optional `zone`. The total limit is 4,096 points. Validation and copying are atomic. Empty or failed requests leave saved targets intact. `NextAPI.GetTargetSnapshot("farm")` exposes the current zone's localized targets, capped at 64. It never includes raw imports or the host's UI tables.

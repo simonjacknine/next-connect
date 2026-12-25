@@ -17,6 +17,54 @@ class ConnectTests(unittest.TestCase):
                 self.lua.execute('assert(loadstring(...))("NextConnect",private)', (ROOT / line).read_text())
         self.lua.execute('api=NextConnectAPI')
 
+    def test_resource_callbacks_are_bound_to_live_owners(self):
+        self.lua.execute("""
+            local rs, farm, called
+            local resources={
+                Open=function(logical,id,source,hooks)
+                    if id=="example.one" then return end
+                    return {
+                        ZoneMode=function() return true end,
+                        Import=function() called=true end
+                    }
+                end,
+                Close=function() end
+            }
+            assert(api.RegisterEngine({apiMajor=1, apiMinor=0, api=engine,
+                capabilities=engine.GetCapabilities(), resources=resources}))
+            NextAPI=engine
+            loaded.Host=true
+            login()
+            local function register(id,key)
+                return assert(api.RegisterPlugin({
+                    id=id,logicalSourceId=key,apiMajor=1,minApiMinor=0,
+                    version="1.0.0",upstream={"Host"},capabilities={"targetSource"}
+                },{
+                    IsAvailable=function() return true end,
+                    OnEnable=function(ctx)
+                        if id=="jacknine.next.itemtree" then farm=ctx else rs=ctx end
+                    end,
+                    GetSnapshot=function() return {status="ready",revision=1,candidates={}} end
+                }))
+            end
+            register("example.one","rare:example")
+            assert(not rs.ZoneMode and not rs.Import)
+            register("jacknine.next.rarescanner","rare:rarescanner")
+            assert(rs.ZoneMode() and not rs.Import)
+            local h=register("jacknine.next.itemtree","farm:itemtree")
+            assert(farm.IsCurrent() and not farm.ZoneMode)
+            combat=true
+            farm.Import()
+            assert(not called)
+            combat=false
+            farm.Import()
+            assert(called)
+            called=nil
+            assert(api.SetPluginEnabled(h,false))
+            farm.Import()
+            assert(not farm.IsCurrent() and not called)
+        """)
+
     def test_guide_queries_require_a_live_snapshot_and_generation(self):
         self.lua.execute("""
             local queries = {

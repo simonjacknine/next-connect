@@ -19,6 +19,10 @@ local function compatible(descriptor)
         preferences.Changed = NS.PreferenceChanged
     end
     if type(descriptor.registerSource) == "function" then NS.registerSource = descriptor.registerSource end
+    local resources = descriptor.resources
+    if NS.Plain(resources) and type(resources.Open)=="function" and type(resources.Close)=="function" then
+        NS.resources = resources
+    end
     local queries = descriptor.guideQueries
     if NS.Plain(queries) and type(queries.GetQuestTargets) == "function"
         and type(queries.ResolveQuestNPC) == "function" then NS.guideQueries = queries end
@@ -80,6 +84,36 @@ function NS.Context(p,epoch)
     return ctx
 end
 
+-- Only the engine can grant access to data associated with a source handle.
+-- No host frames or SavedVariables cross this boundary.
+local function attachResources(p,ctx,epoch)
+    local function live()
+        return NS.Current(p,epoch) and not InCombatLockdown()
+    end
+    local function call(fn)
+        if fn then
+            return function(...)
+                if live() then return fn(ctx,...) end
+            end
+        end
+    end
+    local hooks = {GetHover=call(p.hover), HoverEvent=call(p.hoverEvent), SyncImport=call(p.syncImport)}
+    local service = NS.resources.Open(p.logical,p.id,p.source,hooks)
+    if not service then return end
+    p.resources = true
+    ctx.IsCurrent = function() return NS.Current(p,epoch) end
+    local function guard(fn)
+        return function(...)
+            if live() then return fn(...) end
+        end
+    end
+    local keys = p.scope == "farm" and {"Import","ImportLabel"} or
+        {"ZoneMode","GetMarks","SaveMarks","ProviderRevision","NpcMapPoints","Hover"}
+    for _, key in ipairs(keys) do
+        if type(service[key]) == "function" then ctx[key] = guard(service[key]) end
+    end
+end
+
 function NS.Attach(p,context,epoch)
     if p.scope == "tracker" then return NS.AttachRows(p,epoch) end
     local register = NS.registerSource or NS.engine.RegisterTargetSource
@@ -103,6 +137,9 @@ function NS.Attach(p,context,epoch)
     })
     if not source then return nil,reason end
     p.source = source
+    if NS.resources and (p.scope == "rare" or p.scope == "farm") then
+        attachResources(p,context,epoch)
+    end
     NS.engine.RegisterUIContribution(source,{id="title",slot="status",label=p.title})
     return true
 end

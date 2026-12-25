@@ -18,6 +18,10 @@ end
 function NS.Stop(p)
     if p.active then p.epoch = p.epoch+1 end
     p.active = false
+    if p.resources then
+        NS.resources.Close(p.source)
+        p.resources = nil
+    end
     if p.source then
         NS.engine.UnregisterTargetSource(p.source)
         p.source = nil
