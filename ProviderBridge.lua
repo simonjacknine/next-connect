@@ -19,6 +19,9 @@ local function compatible(descriptor)
         preferences.Changed = NS.PreferenceChanged
     end
     if type(descriptor.registerSource) == "function" then NS.registerSource = descriptor.registerSource end
+    local queries = descriptor.guideQueries
+    if NS.Plain(queries) and type(queries.GetQuestTargets) == "function"
+        and type(queries.ResolveQuestNPC) == "function" then NS.guideQueries = queries end
     local overlays = descriptor.overlays
     if NS.Plain(overlays) and type(overlays.Open)=="function" and type(overlays.Update)=="function"
         and type(overlays.Close)=="function" then NS.overlay = overlays end
@@ -43,7 +46,7 @@ end
 
 function NS.Context(p,epoch)
     local function live() return NS.Current(p,epoch) end
-    return {host=p.host, version=p.hostVersion, id=p.id, generation=epoch,
+    local ctx = {host=p.host, version=p.hostVersion, id=p.id, generation=epoch,
         GetSettings=function()
             if live() then return NS.api.GetPluginSettings(p.handle) end
         end,
@@ -55,6 +58,19 @@ function NS.Context(p,epoch)
             if live() and p.rows then return NS.SyncRows(p) end
             return nil,"STALE_GENERATION"
         end}
+    if p.scope == "guide" and NS.guideQueries then
+        local function guard(query)
+            return function(...)
+                if not live() or InCombatLockdown() or not p.remaining then return end
+                if p.remaining == 0 then error("Quest query limit") end
+                p.remaining = p.remaining - 1
+                return query(...)
+            end
+        end
+        ctx.GetQuestTargets = guard(NS.guideQueries.GetQuestTargets)
+        ctx.ResolveQuestNPC = guard(NS.guideQueries.ResolveQuestNPC)
+    end
+    return ctx
 end
 
 function NS.Attach(p,context,epoch)
@@ -69,7 +85,13 @@ function NS.Attach(p,context,epoch)
         end,
         GetSnapshot=function(request)
             if not NS.Current(p,epoch) or InCombatLockdown() then return {status="unavailable", revision=0} end
-            return p.read(context,request)
+            if not context.GetQuestTargets then return p.read(context,request) end
+            -- Never leave the query window open after an adapter exception.
+            p.remaining = 192
+            local ok, snapshot = pcall(p.read,context,request)
+            p.remaining = nil
+            if not ok then error("Guide snapshot failed") end
+            return snapshot
         end,
     })
     if not source then return nil,reason end

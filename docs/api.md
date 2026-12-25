@@ -62,3 +62,12 @@ Call `context.SyncRows()` synchronously from host layout, scroll, resize, row re
 Core may attach a private schema-1 projection during engine registration. It maps specific plugin and logical IDs to validated preferences. A missing mapping leaves Connect's namespaced storage in control. The reserved internal key `$enabled` is separate from plugin setting names. Both the Connect manager and the existing NEXT! controls write a projected option through the same Core preferences object. Its current account or character draft determines scope, including a later decision to share settings. A disabled choice and a zero offset survive reloads and package rollback. Plugins only receive copies from the existing public settings calls.
 
 A host that has loaded but is still initializing may signal readiness through its registered handle. Connect also rechecks waiting adapters on `PLAYER_ENTERING_WORLD`. This event does no extra work for an active adapter. The engine can reserve logical sources for a specific plugin through the private registration channel. A public source registration cannot acquire a reserved slot.
+
+## Guide lookups in the E05 alpha
+
+A guide can use two optional context functions during its own synchronous `GetSnapshot` call. Check both functions in `OnEnable` if your guide depends on them. The initial availability probe has no access to quest data.
+
+- `context.GetQuestTargets(questID, role)` returns a fresh array of localized names. The role `objective` selects active targets, `pickup` selects quest givers for a quest outside the log and `turnin` selects the contacts for a completed quest in the log. Unknown quests yield an empty array.
+- `context.ResolveQuestNPC(questID, name, role)` returns a localized name and NPC ID when QuestieDB can verify them. It checks matching quest NPCs first. A nil quest ID requests the name lookup alone.
+
+The functions expire on disable, reject combat and return nil outside the snapshot. A snapshot has up to 192 lookups across the three roles and can return up to 64 candidates. Return names, IDs and normalized coordinates only. The caller never receives Core tables, database records or host macros. Set `explicitFriendly=true` only when the guide identifies a friendly source even though the same name is a native quest target.

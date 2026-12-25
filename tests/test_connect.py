@@ -17,6 +17,39 @@ class ConnectTests(unittest.TestCase):
                 self.lua.execute('assert(loadstring(...))("NextConnect",private)', (ROOT / line).read_text())
         self.lua.execute('api=NextConnectAPI')
 
+    def test_guide_queries_require_a_live_snapshot_and_generation(self):
+        self.lua.execute("""
+            local queries = {
+                GetQuestTargets=function(id,role) return {role..id} end,
+                ResolveQuestNPC=function(id,name) return name,id end
+            }
+            assert(api.RegisterEngine({apiMajor=1, apiMinor=0, api=engine,
+                capabilities=engine.GetCapabilities(), guideQueries=queries}))
+            NextAPI=engine
+            loaded.Host=true
+            login()
+            local old
+            local handle=assert(api.RegisterPlugin({
+                id="example.one",logicalSourceId="guide:example",apiMajor=1,minApiMinor=0,
+                version="1.0.0",upstream={"Host"},capabilities={"targetSource"}
+            }, {IsAvailable=function() return true end, GetSnapshot=function(ctx)
+                if old then assert(old.GetQuestTargets(42,"objective")==nil) end
+                old=ctx
+                assert(ctx.GetQuestTargets(42,"objective")[1]=="objective42")
+                local name,id=ctx.ResolveQuestNPC(42,"Wolf","objective")
+                assert(name=="Wolf" and id==42)
+                combat=true
+                assert(ctx.ResolveQuestNPC(42,"Wolf","objective")==nil)
+                combat=false
+                return true
+            end}))
+            assert(sources["example.one"].GetSnapshot({}))
+            assert(not old.GetQuestTargets(42,"pickup"))
+            assert(api.SetPluginEnabled(handle,false))
+            assert(api.SetPluginEnabled(handle,true))
+            assert(sources["example.one"].GetSnapshot({}))
+        """)
+
     def test_projection_preserves_false_and_notifies_in_both_directions(self):
         self.lua.execute("""
             local saved={["$enabled"]=false, offset=-19}
