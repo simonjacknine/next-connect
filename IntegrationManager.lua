@@ -196,7 +196,171 @@ function NS.ShowManager()
     NS.Render()
 end
 
+-- Only Blizzard's addon metadata is read. No calls into third-party addons,
+-- no forced loads, and no recurring checks on zone or quest events.
+local suggestions = {
+    {hosts={"OpenXP"}, title="OpenXP", folder="NextOpenXP", id="jacknine.next.openxp"},
+    {hosts={"Questie"}, title="Questie", folder="NextQuestie", id="jacknine.next.questie"},
+    {hosts={"RXPGuides"}, title="RestedXP", folder="NextRestedXP", id="jacknine.next.restedxp"},
+    {hosts={"Polestar"}, title="Polestar", folder="NextPolestar", id="jacknine.next.polestar"},
+    {hosts={"FollowTheArrow"}, title="Follow The Arrow", folder="NextFollowTheArrow", id="jacknine.next.followthearrow"},
+    {hosts={"Guidelime"}, title="Guidelime", folder="NextGuidelime", id="jacknine.next.guidelime"},
+    {hosts={"AdventureGuideForever"}, title="Adventure Guide Forever", folder="NextAdventureGuide", id="jacknine.next.adventureguide"},
+    {hosts={"WoWPro","WoWPro_Leveling"}, title="WoW-Pro Guides", folder="NextWoWPro", id="jacknine.next.wowpro"},
+    {hosts={"EllesmereUIQuestTracker"}, title="EllesmereUI", folder="NextEllesmere", id="jacknine.next.ellesmere"},
+    {hosts={"FlareUI"}, title="FlareUI", folder="NextFlareUI", id="jacknine.next.flareui"},
+    {hosts={"OneMoreQuest"}, title="OneMoreQuest", folder="NextOneMoreQuest", id="jacknine.next.onemorequest"},
+    {hosts={"DaylightUI_Quests","DaylightUI"}, title="DaylightUI", folder="NextDaylightUI", id="jacknine.next.daylightui"},
+    {hosts={"QuestonForever"}, title="Queston Forever", folder="NextQueston", id="jacknine.next.queston"},
+    {hosts={"RareScanner"}, title="RareScanner", folder="NextRareScanner", id="jacknine.next.rarescanner"},
+    {hosts={"SilverDragon"}, title="SilverDragon", folder="NextSilverDragon", id="jacknine.next.silverdragon"},
+    {hosts={"ItemTree"}, title="ItemTree", folder="NextItemTree", id="jacknine.next.itemtree"},
+    {hosts={"Bartender4"}, title="Bartender4", folder="NextBartender4", id="jacknine.next.bartender4"},
+    {hosts={"ShortestPathForever"}, title="Shortest Path Forever", folder="NextShortestPathForever", id="jacknine.next.shortestpathforever"},
+}
+local byHost = {}
+for _,item in ipairs(suggestions) do
+    for _,name in ipairs(item.hosts) do byHost[name] = item end
+end
+
+local function hints()
+    if not NS.accounts or NS.settingsError then return end
+    if not NS.Plain(NextConnectDB.hints) then NextConnectDB.hints = {} end
+    return NextConnectDB.hints
+end
+
+local function downloadable(item)
+    if NS.byId[item.id] or not NS.LoadedHost(item) then return end
+    -- A disabled or incompatible installed plugin isn't a missing download.
+    if C_AddOns and type(C_AddOns.DoesAddOnExist)=="function" then
+        local ok,exists = pcall(C_AddOns.DoesAddOnExist,item.folder)
+        if not ok or not NS.Readable(exists) or exists ~= false then return end
+    elseif NS.LoadedHost({hosts={item.folder}}) then
+        return
+    end
+    return true
+end
+
+-- The optional packages currently advertise only the Forever interface.
+local function supported()
+    if type(GetBuildInfo) ~= "function" then return end
+    local interface = select(4, GetBuildInfo())
+    return NS.Readable(interface) and interface == 16001
+end
+
+-- Only the explicit 2.0 checklist includes disabled addons and muted hosts.
+-- Chat suggestions still use the loaded-host and per-account mute rules.
+local function query(fn, ...)
+    if type(fn) ~= "function" then return end
+    local ok, value = pcall(fn, ...)
+    if ok and NS.Readable(value) then return value end
+end
+
+local function installed(folder)
+    local exists = query(C_AddOns and C_AddOns.DoesAddOnExist, folder)
+    if exists == true or NS.LoadedHost({hosts={folder}}) then return true end
+    -- A failed or unavailable installation check cannot prove absence.
+    if exists == false then return false end
+end
+
+local function pluginStatus(item, character, available)
+    local plugin = NS.byId[item.id]
+    if plugin and plugin.state == "ACTIVE" then return "active" end
+    if plugin and plugin.state == "USER_DISABLED" then return "disabled" end
+    local present = plugin ~= nil or installed(item.folder)
+    if present == nil then return "unknown" end
+    if not present then return available and "missing" or "unavailable" end
+    if character and query(C_AddOns and C_AddOns.GetAddOnEnableState, item.folder, character) == 0 then
+        return "disabled"
+    end
+    return "installed"
+end
+
+function NS.api.GetIntegrationInventory()
+    if not NS.started or not NS.loggedIn or NS.state ~= "READY" or InCombatLockdown() then return end
+    local character = query(UnitGUID, "player")
+    if type(character) ~= "string" or character == "" then character = nil end
+    local rows, available = {}, supported()
+    for _, item in ipairs(suggestions) do
+        for _, name in ipairs(item.hosts) do
+            if installed(name) then
+                rows[#rows + 1] = {title=item.title, status=pluginStatus(item, character, available)}
+                break
+            end
+        end
+    end
+    for folder, title in pairs({QuestieDB="QuestieDB", AddonGazette="Addon Gazette"}) do
+        if installed(folder) then rows[#rows + 1] = {title=title, status="builtin"} end
+    end
+    table.sort(rows, function(a,b)
+        if (a.status == "missing") ~= (b.status == "missing") then return a.status == "missing" end
+        return a.title < b.title
+    end)
+    return rows
+end
+
+-- Keep the original suggestion API for older Core packages. A previous
+-- chat hint is useful here too, but an explicit mute remains in force.
+function NS.api.GetSuggestedPlugins()
+    if not NS.started or not NS.loggedIn or NS.state ~= "READY" or InCombatLockdown()
+        or not NS.accounts or NS.settingsError or not supported() then return end
+    local seen = NS.Plain(NextConnectDB.hints) and NextConnectDB.hints or {}
+    local titles = {}
+    for _, item in ipairs(suggestions) do
+        if seen[item.hosts[1]] ~= "muted" and downloadable(item) then
+            titles[#titles + 1] = item.title
+        end
+    end
+    return titles
+end
+
+local function suggest(item, seen)
+    local key = item.hosts[1]
+    if seen[key] or not downloadable(item) then return end
+    seen[key] = "seen"
+    print("|cffffd100[Next! Connect]|r "..L.suggest:format(item.title,item.title)..
+        "  "..L.mute.." · /nextconnect mute "..key)
+end
+
+local pending = {}
+function NS.SuggestPlugins(name, initial)
+    if not name and not initial and not next(pending) then return end
+    if not NS.started or not NS.loggedIn or NS.state~="READY" then return end
+    local item = name and byHost[name]
+    if name and not item then return end
+    if InCombatLockdown() then
+        if item then pending[item] = true end
+        return
+    end
+    local queue = pending
+    if not name then pending = {} end
+    if not supported() then return end
+    local seen = hints()
+    if not seen then return end
+    if item then suggest(item,seen); return end
+    for _,candidate in ipairs(suggestions) do
+        if initial or queue[candidate] then suggest(candidate,seen) end
+    end
+end
+
+local function hintCommand(input)
+    local action, name = input:match("^(%a+)%s+(.+)$")
+    if action~="mute" and action~="unmute" then return false end
+    local seen = hints()
+    if not seen then return false end
+    for _,item in ipairs(suggestions) do
+        if byHost[name]==item or item.title==name then
+            local mute = action=="mute"
+            seen[item.hosts[1]] = mute and "muted" or nil
+            print("[Next! Connect] "..item.title.." · "..(mute and L.mute or L.unmute))
+            return true
+        end
+    end
+    return false
+end
+
 function NS.Command(input)
+    if hintCommand(input or "") then return end
     if input=="" and NS.category and Settings.OpenToCategory and not InCombatLockdown() then
         Settings.OpenToCategory(NS.category:GetID())
         return

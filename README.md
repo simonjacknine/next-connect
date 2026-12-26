@@ -33,6 +33,8 @@
 2. Extract **NextConnect** and **QuestTargets** from the same Next! 2.0 test set into `Interface/AddOns`. Check for `NextConnect/NextConnect.toc` and `QuestTargets/QuestTargets.toc`.
 3. Enable both addons and open **Settings → AddOns → Next! Connect** or type `/nextconnect`.
 
+On WoW Forever, Connect gives one chat hint per account when a supported addon is running without its optional plugin. To silence a hint for one addon, type `/nextconnect mute Questie`. Use `/nextconnect unmute Questie` to allow a new hint on the next login. You can use the addon name or folder name.
+
 Connect loads first. Next! provides the targeting button, keybinds and macros. The base pair handles native quest targets on Retail, Classic Era, Burning Crusade Classic, Mists of Pandaria Classic and WoW Forever.
 
 ## Optional integrations

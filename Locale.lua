@@ -42,9 +42,26 @@ local translations = {
 }
 translations.esMX = translations.esES
 translations.ptPT = translations.ptBR
+local hints = {
+    enUS={"Detected %s. To use it with Next!, install the optional plugin Next! for %s.", "Don't show again", "Hints enabled"},
+    deDE={"%s erkannt. Installiere das optionale Plugin Next! for %s, wenn du das Addon mit Next! nutzen möchtest.", "Nicht mehr anzeigen", "Hinweise aktiviert"},
+    esES={"Se ha detectado %s. Para usarlo con Next!, instala el plugin opcional Next! for %s.", "No volver a mostrar", "Avisos activados"},
+    frFR={"%s détecté. Pour l’utiliser avec Next!, installez le plugin facultatif Next! for %s.", "Ne plus afficher", "Conseils activés"},
+    trTR={"%s algılandı. Next! ile kullanmak için isteğe bağlı Next! for %s modülünü kur.", "Bir daha gösterme", "İpuçları açık"},
+    zhCN={"检测到 %s。如需与 Next! 联动，请安装可选模块 Next! for %s。", "不再显示", "已启用提示"},
+    ptBR={"%s detectado. Para usar com Next!, instale o plugin opcional Next! for %s.", "Não mostrar novamente", "Dicas ativadas"},
+    itIT={"Rilevato %s. Per usarlo con Next!, installa il plugin facoltativo Next! for %s.", "Non mostrare più", "Suggerimenti attivati"},
+    koKR={"%s 애드온이 감지되었습니다. Next!와 연동하려면 선택 플러그인 Next! for %s를 설치하세요.", "다시 표시하지 않기", "알림 켜짐"},
+    jaJP={"%s を検出しました。Next! と連携するには、任意のプラグイン Next! for %s をインストールしてください。", "今後表示しない", "ヒントを有効にしました"},
+    zhTW={"偵測到 %s。若要搭配 Next! 使用，請安裝選用模組 Next! for %s。", "不再顯示", "已啟用提示"},
+    ruRU={"Обнаружен аддон %s. Для интеграции с Next! установите дополнительный плагин Next! for %s.", "Больше не показывать", "Подсказки включены"},
+}
+hints.esMX, hints.ptPT = hints.esES, hints.ptBR
 function NS.Locale(locale)
     local values,labels = translations[locale] or translations.enUS, {}
     for i,key in ipairs(keys) do labels[key] = values[i] end
+    local tips = hints[locale] or hints.enUS
+    labels.suggest,labels.mute,labels.unmute = tips[1],tips[2],tips[3]
     return labels
 end
 NS.L = NS.Locale(GetLocale())

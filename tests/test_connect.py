@@ -688,3 +688,137 @@ class ConnectTests(unittest.TestCase):
             bad=false
             assert(api.RetryPlugin(handle) and status()=="ACTIVE")
         """)
+
+    def test_inventory_includes_installed_disabled_and_muted_hosts_without_writes(self):
+        self.lua.execute("""
+            local installed={Questie=true,NextQuestie=true, RXPGuides=true, Polestar=true,
+                NextPolestar=true, RareScanner=true, NextRareScanner=true, AddonGazette=true, QuestieDB=true,
+                WoWPro=true, WoWPro_Leveling=true, DaylightUI=true, DaylightUI_Quests=true}
+            C_AddOns.DoesAddOnExist=function(n) return installed[n]==true end
+            UnitGUID=function(u) assert(u=="player"); return "Player-1" end
+            C_AddOns.GetAddOnEnableState=function(n,who)
+                assert(who=="Player-1")
+                return n=="NextQuestie" and 0 or 2
+            end
+            loaded.RXPGuides=true
+            assert(type(api.GetIntegrationInventory)=="function" and not api.GetIntegrationInventory())
+            assert(handshake());login()
+            SlashCmdList.NEXTCONNECT("mute RestedXP")
+            local before=#messages
+            private.byId["jacknine.next.rarescanner"]={state="ACTIVE"}
+            local rows=api.GetIntegrationInventory()
+            assert(#rows==8)
+            local byTitle={}
+            for _,r in ipairs(rows) do assert(not byTitle[r.title]); byTitle[r.title]=r.status end
+            assert(byTitle.Questie=="disabled")
+            assert(byTitle.RestedXP=="missing" and byTitle.Polestar=="installed")
+            assert(byTitle.RareScanner=="active" and byTitle["WoW-Pro Guides"]=="missing")
+            assert(byTitle.DaylightUI=="missing" and byTitle["Addon Gazette"]=="builtin")
+            assert(byTitle.QuestieDB=="builtin")
+            assert(#messages==before and NextConnectDB.hints.RXPGuides=="muted")
+            rows[1].title="modified"
+            assert(api.GetIntegrationInventory()[1].title~="modified")
+            combat=true;assert(not api.GetIntegrationInventory())
+        """)
+
+    def test_inventory_no_false_downloads_with_missing_api_unreadable_values_or_other_flavors(self):
+        self.lua.execute("""
+            loaded.Questie=true
+            assert(handshake());login()
+            local function status()
+                local rows=assert(api.GetIntegrationInventory())
+                assert(#rows==1 and rows[1].title=="Questie")
+                return rows[1].status
+            end
+            assert(status()=="unknown")
+            C_AddOns.DoesAddOnExist=function() error("unknown") end
+            assert(status()=="unknown")
+            C_AddOns.DoesAddOnExist=function(n) return n=="Questie" end
+            assert(status()=="missing")
+            GetBuildInfo=function() return "", "", "", 120107 end
+            assert(status()=="unavailable")
+            loaded.NextQuestie=true
+            assert(status()=="installed")
+            private.byId["jacknine.next.questie"]={state="USER_DISABLED"}
+            assert(status()=="disabled")
+        """)
+
+    def test_read_only_welcome_suggestions_match_downloadable_plugins(self):
+        self.lua.execute("""
+            loaded.Questie,loaded.RXPGuides,loaded.RareScanner=true,true,true
+            loaded.WoWPro,loaded.WoWPro_Leveling=true,true
+            C_AddOns.DoesAddOnExist=function(n) return n=="NextRareScanner" end
+            assert(not api.GetSuggestedPlugins())
+            assert(handshake());login()
+            SlashCmdList.NEXTCONNECT("mute RestedXP")
+            local before=#messages
+            local titles=api.GetSuggestedPlugins()
+            assert(#titles==2 and titles[1]=="Questie" and titles[2]=="WoW-Pro Guides")
+            titles[1]="changed"
+            assert(api.GetSuggestedPlugins()[1]=="Questie" and #messages==before)
+            assert(NextConnectDB.hints.Questie=="seen" and NextConnectDB.hints.RXPGuides=="muted")
+            combat=true; assert(not api.GetSuggestedPlugins()); combat=false
+            GetBuildInfo=function() return "", "", "", 120107 end
+            assert(not api.GetSuggestedPlugins())
+        """)
+
+    def test_missing_plugins_once_per_account_only_after_handshake_and_login(self):
+        self.lua.execute("""
+            loaded.Questie,loaded.RXPGuides,loaded.NextRestedXP=true,true,true
+            login(); assert(#messages==0)
+            combat=true; assert(handshake()); flush(); assert(#messages==0)
+            combat=false; event("PLAYER_REGEN_ENABLED"); flush()
+            assert(#messages==1 and messages[1]:find("Next! for Questie",1,true))
+            event("PLAYER_ENTERING_WORLD"); event("PLAYER_REGEN_ENABLED")
+            event("ADDON_LOADED","Questie"); flush(); assert(#messages==1)
+            event("ADDON_LOADED","WoWPro_Leveling"); event("ADDON_LOADED","WoWPro"); flush()
+            assert(#messages==2 and messages[2]:find("Next! for WoW-Pro Guides",1,true))
+            assert(NextConnectDB.hints.Questie=="seen" and NextConnectDB.hints.WoWPro=="seen")
+        """)
+
+    def test_silence_per_host_and_ignore_disabled_plugins_and_unknown_hints(self):
+        self.lua.execute("""
+            NextConnectDB={schema=1,plugins={},hints={Questie="seen"}}
+            loaded.Questie=true
+            assert(handshake()); login(); assert(#messages==0)
+            SlashCmdList.NEXTCONNECT("mute RXPGuides")
+            assert(NextConnectDB.hints.RXPGuides=="muted")
+            local before=#messages
+            event("ADDON_LOADED","RXPGuides"); flush()
+            assert(#messages==before)
+            SlashCmdList.NEXTCONNECT("unmute RestedXP")
+            assert(NextConnectDB.hints.RXPGuides==nil)
+            C_AddOns.DoesAddOnExist=function(n) return n=="NextRareScanner" end
+            before=#messages
+            event("ADDON_LOADED","RareScanner"); flush()
+            assert(#messages==before)
+            combat=true; event("ADDON_LOADED","FlareUI"); flush(); assert(#messages==before)
+            combat=false; event("PLAYER_REGEN_ENABLED"); flush(); assert(#messages==before+1)
+            assert(NextConnectDB.hints.Questie=="seen")
+        """)
+
+    def test_suggestions_cover_eighteen_hosts_and_skip_unavailable_or_nonfinal_data(self):
+        self.lua.execute("""
+            C_AddOns.IsAddOnLoaded=function(n) return true,false end
+            assert(handshake()); login(); assert(#messages==0)
+            C_AddOns.IsAddOnLoaded=function(n) return true,not n:match("^Next") end
+            for _,name in ipairs({"Questie","OpenXP","RXPGuides","WoWPro","DaylightUI","WoWPro_Leveling",
+               "ItemTree","Polestar","RareScanner","SilverDragon","FlareUI","QuestonForever",
+               "OneMoreQuest","DaylightUI_Quests","Bartender4","ShortestPathForever","FollowTheArrow",
+               "AdventureGuideForever","EllesmereUIQuestTracker","Guidelime","QuestieDB","AddonGazette"}) do
+                event("ADDON_LOADED",name)
+            end
+            flush(); assert(#messages==18)
+        """)
+
+    def test_no_hints_before_start_for_newer_settings_or_unsupported_flavors(self):
+        self.lua.execute("""
+            loaded.Questie=true
+            GetBuildInfo=function() return "", "", "", 120107 end
+            assert(handshake());login()
+            assert(#messages==0)
+            GetBuildInfo=function() return "", "", "", 16001 end
+            NextConnectDB={schema=2,plugins="future"}
+            event("ADDON_LOADED","NextConnect");event("ADDON_LOADED","Questie")
+            assert(not NextConnectDB.hints and NextConnectDB.plugins=="future" and #messages==0)
+        """)

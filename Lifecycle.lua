@@ -34,9 +34,9 @@ function NS.Stop(p)
     return cleanup(p)
 end
 
-local function host(p)
+function NS.LoadedHost(p)
     local check = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-    if not check then return end
+    if type(check)~="function" then return end
     for _, name in ipairs(p.hosts) do
         local ok,loading,loaded = pcall(check,name)
         if ok and NS.Readable(loaded) and NS.Readable(loading) then
@@ -53,7 +53,7 @@ local function prepare(p)
         local interface = select(4,GetBuildInfo())
         if not NS.Readable(interface) or not p.interfaces[interface] then return "UNSUPPORTED","INTERFACE" end
     end
-    p.host = host(p)
+    p.host = NS.LoadedHost(p)
     if not p.host then return "MISSING_HOST" end
     local get = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     p.hostVersion = nil
@@ -148,6 +148,7 @@ end
 
 function NS.Start()
     if not NS.loggedIn or InCombatLockdown() then return end
+    local initial = not NS.started
     if NS.state == "READY" and not NS.started and _G.NextAPI == NS.engine then
         NS.started = true
         NS.Observe()
@@ -164,6 +165,7 @@ function NS.Start()
     for _,p in ipairs(pending) do
         if NS.byId[p.id] == p then NS.Reconcile(p) end
     end
+    NS.SuggestPlugins(nil, initial)
     NS.ShowManager()
 end
 
@@ -172,6 +174,7 @@ function NS.OnEvent(_,event,name)
         if name == "NextConnect" then
             NS.LoadPreferences()
         elseif NS.started then
+            NS.SuggestPlugins(name)
             for _,p in ipairs(NS.plugins) do
                 if not p.active and (p.state=="MISSING_HOST" or p.state=="WAITING_UPSTREAM") then
                     for _,v in ipairs(p.hosts) do

@@ -6,6 +6,24 @@ The framework exports `_G.NextConnectAPI` once. A plugin should declare required
 
 `GetAPIVersion()` returns two numbers. `GetEngineStatus()` begins at `WAITING_CORE`. `GetCapabilities()` initially offers only `engineRegistration`. Core supplies a compatible v1 API to `RegisterEngine(descriptor)`. Only one engine is accepted per session. A rejected handshake reports `INCOMPATIBLE`. After `READY` the framework advertises `targetSource`, `settingsContribution` and `diagnostics`. Only a Core with a private overlay service enables `trackerOverlay`. No host adapter runs until login, saved data initialization and compatibility checks.
 
+## Welcome window
+
+Feature-detect `GetIntegrationInventory()` before calling it. It returns a fresh array of `{title, status}` records for installed supported addons. It returns nil before startup, in combat or if the engine is unavailable. Each host appears once, including aliases. The list includes disabled hosts when WoW can confirm installation. Muting a chat hint leaves the host in this list. Missing plugins appear first, with titles sorted within each group.
+
+| Status | Meaning |
+| --- | --- |
+| `missing` | WoW confirms the optional plugin is absent on a supported client. |
+| `active` | Connect reports the integration as active. |
+| `disabled` | The plugin is disabled in Connect or in WoW for this character. |
+| `installed` | The plugin is present. Activation has not been confirmed. |
+| `builtin` | The addon works directly with Next! and needs no plugin. |
+| `unavailable` | There is no matching optional package for the current client. |
+| `unknown` | The client's metadata could not establish whether the plugin is installed. |
+
+Core renders the exact package title `NEXT! for <title>` except for built-in integrations. Read the inventory on opening the window. Page changes use the existing snapshot. The lookup never loads another addon, changes settings or saves the list.
+
+Older Core versions can still call `GetSuggestedPlugins()` for loaded addons with missing plugins. This narrower list excludes muted suggestions. Reading either list leaves chat hints unchanged.
+
 ## Direct example
 
 The example uses a fictional host that exposes a revision and a localized target. Keep the handle private to its owner. An actual adapter must connect or disconnect its event callbacks in the lifecycle methods.
