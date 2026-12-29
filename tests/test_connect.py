@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class ConnectTests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.lua.globals().SlashCmdList = self.lua.table()
         self.lua.execute((ROOT / "tests/client.lua").read_text())
         self.lua.execute("private={}")
         for line in (ROOT / 'NextConnect.toc').read_text().splitlines():
@@ -402,9 +403,12 @@ class ConnectTests(unittest.TestCase):
             assert(opened==5)
             assert(handshake())
             flush()
+            page:OnShow()
+            assert(page.counts.all==20)
+            page.filters.mine:OnClick()
             assert(page.empty.shown)
             loaded.SampleHost=true
-            for i=1,7 do
+            for i=1,9 do
                 meta.id="sample.guide"..i
                 meta.logicalSourceId="guide:sample"..i
                 register()
@@ -738,7 +742,11 @@ class ConnectTests(unittest.TestCase):
             GetBuildInfo=function() return "", "", "", 120107 end
             assert(status()=="unavailable")
             loaded.NextQuestie=true
+            assert(status()=="unavailable")
+            GetBuildInfo=function() return "", "", "", 11509 end
             assert(status()=="installed")
+            private.byId["jacknine.next.questie"]={state="UNSUPPORTED",reason="INTERFACE"}
+            assert(status()=="unavailable")
             private.byId["jacknine.next.questie"]={state="USER_DISABLED"}
             assert(status()=="disabled")
         """)
@@ -759,7 +767,7 @@ class ConnectTests(unittest.TestCase):
             assert(NextConnectDB.hints.Questie=="seen" and NextConnectDB.hints.RXPGuides=="muted")
             combat=true; assert(not api.GetSuggestedPlugins()); combat=false
             GetBuildInfo=function() return "", "", "", 120107 end
-            assert(not api.GetSuggestedPlugins())
+            assert(#api.GetSuggestedPlugins()==0)
         """)
 
     def test_missing_plugins_once_per_account_only_after_handshake_and_login(self):
@@ -821,4 +829,28 @@ class ConnectTests(unittest.TestCase):
             NextConnectDB={schema=2,plugins="future"}
             event("ADDON_LOADED","NextConnect");event("ADDON_LOADED","Questie")
             assert(not NextConnectDB.hints and NextConnectDB.plugins=="future" and #messages==0)
+        """)
+
+    def test_inventory_chat_and_downloads_use_the_same_client_set(self):
+        self.lua.execute("""
+            local clients = {[11509]=9, [20506]=7, [50504]=7, [16001]=18, [120107]=6, [99999]=0}
+            C_AddOns.IsAddOnLoaded=function(n) return true, not n:match("^Next") end
+            C_AddOns.DoesAddOnExist=function(n) return not n:match("^Next") end
+            assert(handshake());login()
+            for pin,expected in pairs(clients) do
+                GetBuildInfo=function() return "", "", "", pin end
+                local hints=api.GetSuggestedPlugins() or {}
+                local missing={}
+                for _,row in ipairs(api.GetIntegrationInventory()) do
+                    if row.status=="missing" then missing[row.title]=true end
+                end
+                assert(#hints==expected, pin)
+                for _,title in ipairs(hints) do assert(missing[title]); missing[title]=nil end
+                assert(not next(missing))
+            end
+            GetBuildInfo=function() error("unknown client") end
+            assert(not api.GetSuggestedPlugins())
+            for _,row in ipairs(api.GetIntegrationInventory()) do
+                assert(row.status=="builtin" or row.status=="unavailable")
+            end
         """)

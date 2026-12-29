@@ -10,3 +10,5 @@
 
 - Se manca un plugin, ne vedrai il nome una sola volta in chat. Per esempio, usa **/nextconnect mute Questie** per disattivare l’avviso di Questie.
 - La finestra di benvenuto appare una volta per account. Usa **/qt 2.0** per vedere gli addon installati e i plugin facoltativi mancanti.
+- Apri **/nextconnect** per vedere le integrazioni per categoria. Scopri quali addon o plugin mancano e passa il mouse su una voce per conoscerne la funzione.
+- Usa la casella per attivare o disattivare un plugin. Puoi vedere se è disattivato in WoW o in Connect. Passa il mouse sul numero di dipendenze per i dettagli.

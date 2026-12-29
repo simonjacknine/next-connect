@@ -17,6 +17,7 @@ def width(text):
 
 def manager(locale="enUS", count=18, height=568):
     lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.globals().SlashCmdList = lua.table()
     lua.execute((ROOT / "tests/client.lua").read_text())
     lua.globals().measure = width
     lua.execute("""
@@ -65,6 +66,7 @@ def manager(locale="enUS", count=18, height=568):
             end}))
         end
         page:OnShow()
+        if ...>0 then page.filters.mine:OnClick() end
     """, count)
     return lua
 
@@ -75,34 +77,51 @@ def test_all_eighteen_titles_states_and_actions_fit(locale):
         local L=private.L
         local states={"ACTIVE","USER_DISABLED","MISSING_HOST","UNSUPPORTED","PENDING_COMBAT",
             "ERROR","QUARANTINED","WAITING_UPSTREAM","WAITING_LOGIN","WAITING_CORE","INCOMPATIBLE"}
-        assert(#page.rows>=18 and page.rows[18].handle==handles[18], "missing rows on full canvas")
-        assert(not page.forward.shown and not page.back.shown)
-        local function fits(field, left, top, padding)
-            assert(field.shown~=false and field.x>=left and field.y>=top)
-            assert(field.x+field.width<=page:GetWidth() and field.y+field.height<=page:GetHeight())
+        assert(page.counts.mine==18 and page.forward.shown and not page.back.enabled)
+        local function fits(field, x, y, w, h, padding)
+            assert(field.shown~=false and field.x>=x and field.y>=y)
+            assert(field.x+field.width<=w and field.y+field.height<=h)
             assert(measure(field.text)+padding<=field.width,field.text)
         end
+        local last
         for pass=1,#states do
             for i,p in ipairs(private.plugins) do
                 p.state=states[(i+pass-2)%#states+1]
                 p.hostVersion="v2026.12.10.A"
             end
-            private.Render()
-            local top=page.status.y+page.status.height
-            for i=1,18 do
-                local r,p=page.rows[i],private.plugins[i]
-                assert(r.handle==handles[i] and r.title.text:find(p.title,1,true)==1)
-                assert(r.detail.text~="" and r.toggle.text==L.disable and r.retry.text==L.retry)
-                fits(r.title,0,top,0)
-                fits(r.detail,r.title.x+r.title.width,top,0)
-                fits(r.toggle,r.detail.x+r.detail.width,top,16)
-                fits(r.retry,r.toggle.x+r.toggle.width,top,16)
-                top=r.toggle.y+r.toggle.height
-            end
+            page.filters.mine:OnClick()
+            local index=0
+            repeat
+                local top=page.status.y+page.status.height
+                for _,r in ipairs(page.rows) do
+                    if r.handle then
+                        index=index+1
+                        local p=private.plugins[index]
+                        assert(r.handle==handles[index] and r.title.text==p.title)
+                        assert(r.detail.text~="" and r.toggle.kind=="CheckButton" and r.toggle.checked)
+                        local info=r.info
+                        assert(info.y>=top and info.y+info.height<=page.back.y)
+                        fits(r.title,0,0,info.width,info.height,0)
+                        fits(r.detail,0,0,info.width,info.height,0)
+                        fits(r.hostStatus,r.title.x+r.title.width,0,info.width,info.height,0)
+                        fits(r.pluginStatus,r.detail.x+r.detail.width,0,info.width,info.height,0)
+                        assert(r.toggle.x>=info.x+info.width and r.toggle.x+r.toggle.width<=page:GetWidth())
+                        assert(r.toggle.y>=info.y and r.toggle.y+r.toggle.height<=info.y+info.height)
+                        if r.retry.shown then
+                            assert(r.retry.x>=info.x+info.width and r.retry.x+r.retry.width<=page:GetWidth())
+                            assert(r.retry.y>=info.y and r.retry.y+r.retry.height<=r.toggle.y)
+                        end
+                        top=info.y+info.height
+                        last=r
+                    end
+                end
+                if not page.forward.enabled then break end
+                page.forward:OnClick()
+            until false
+            assert(index==18 and last.handle==handles[18])
         end
-        local last=page.rows[18]
         last.toggle:OnClick()
-        assert(last.toggle.text==L.enable and measure(L.enable)+16<=last.toggle.width)
+        assert(not last.toggle.checked and last.pluginStatus.text==L.offConnect)
         assert(not api.GetPluginStatus("example.p18").enabled and api.GetPluginStatus("example.p17").enabled)
     """)
 
@@ -129,8 +148,9 @@ def test_paging_clamps_at_both_ends_and_after_removal_or_resize():
         for i=32,19,-1 do assert(api.UnregisterPlugin(handles[i])) end
         page.height=601
         page:OnSizeChanged(665,601)
-        assert(page.rows[1].handle==handles[1] and page.rows[18].handle==handles[18])
-        assert(not page.forward.shown and not page.back.shown)
+        assert(page.index==page.last and page.rows[1].handle and not page.forward.enabled)
+        while page.back.enabled do page.back:OnClick() end
+        assert(page.rows[1].handle==handles[1] and page.forward.enabled)
         page.height=230
         page:OnSizeChanged(665,230)
         assert(page.forward.enabled and page.forward.shown)
@@ -172,14 +192,31 @@ def test_turkish_disable_is_an_action():
     manager("trTR", 1).execute("assert(private.L.disable~=private.L.disabled)")
 
 
-def test_measured_button_width_includes_both_toggle_states_and_retry():
-    manager("trTR").execute("""
-        extra=19
-        page:OnShow()
+def test_native_actions_explain_their_target_and_reset_on_reuse():
+    manager("trTR", height=230).execute("""
         local r=page.rows[1]
-        assert(r.toggle.width>=math.max(measure(private.L.enable),measure(private.L.disable))+extra+16)
-        assert(r.retry.width>=measure(private.L.retry)+extra+16)
-        assert(r.detail.x+r.detail.width<=r.toggle.x and r.retry.x+r.retry.width<=page:GetWidth())
+        assert(r.toggle.template=="UICheckButtonTemplate" and r.toggle.width<=32)
+        assert(r.retry.normalAtlas=="uitools-icon-refresh")
+        r.retry:OnEnter()
+        assert(GameTooltip.text:find(private.L.retry,1,true))
+        r.retry:OnLeave()
+        r.toggle:OnEnter()
+        assert(GameTooltip.text:find(private.L.disable,1,true))
+        r.toggle:OnMouseDown()
+        page.forward:OnClick()
+        assert(r.handle==handles[2])
+        r.toggle.checked=false
+        r.toggle:OnClick()
+        assert(r.toggle.checked and private.Enabled(private.plugins[2]))
+        assert(not GameTooltip.shown or not GameTooltip.text:find(private.plugins[1].title,1,true))
+        combat=true; r.toggle.checked=false; r.toggle:OnClick()
+        assert(r.toggle.checked and private.Enabled(private.plugins[2]))
+        combat=false; r.toggle:OnClick()
+        assert(not r.toggle.checked and not r.retry.shown)
+        r.toggle:OnEnter()
+        assert(GameTooltip.text:find(private.L.enable,1,true))
+        page:OnHide()
+        assert(not GameTooltip.shown)
     """)
 
 
@@ -188,7 +225,7 @@ def test_retry_after_paging_uses_the_displayed_handle():
         page.forward:OnClick()
         local row=page.rows[1]
         local plugin=private.Owner(row.handle)
-        assert(plugin==private.plugins[7] and row.retry.enabled)
+        assert(plugin==private.plugins[2] and row.retry.enabled)
         loaded[plugin.hosts[1]]=true
         row.retry:OnClick()
         assert(plugin.state=="ACTIVE" and not row.retry.enabled)

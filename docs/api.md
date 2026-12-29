@@ -24,6 +24,18 @@ Core renders the exact package title `NEXT! for <title>` except for built-in int
 
 Older Core versions can still call `GetSuggestedPlugins()` for loaded addons with missing plugins. This narrower list excludes muted suggestions. Reading either list leaves chat hints unchanged.
 
+## Settings catalogue
+
+The Settings canvas, welcome inventory and chat hints check the client for each integration. Before a plugin loads, Connect uses the interfaces in its catalog. Once registered, the plugin's own interface list takes precedence. An unknown build cannot trigger a download hint. A package for a different client is unavailable even when its files are present. It has no enable or retry action.
+
+The Settings canvas uses the same product definitions as the welcome inventory and chat hints. The public inventory still returns only installed supported hosts. The catalogue also includes uninstalled choices, a plugin without its host, and independently registered plugins. Match an official plugin by its registered ID. The title alone never grants access to its controls.
+
+After the engine is ready, opening the page captures installation and character enablement from Blizzard metadata. Closing the page discards the snapshot. Relevant addon loads and the end of combat refresh it while visible. Navigation and resizing reuse it. A checkbox reflects the registered plugin’s enabled preference. The status shows whether it is running and distinguishes WoW and Connect settings. The checkbox and retry arrow use the current registry handle. Both share a fixed column across pages. Reading the catalogue never starts an adapter or stores a list of installed addons.
+
+- **My Addons** includes a host, a plugin or both. **Incomplete** filters this set down to entries with a confirmed absent dependency on a supported client. Disabled and unknown states do not prove absence.
+- **Discover** includes compatible entries where all applicable packages are confirmed absent. Built-in integrations need only the corresponding addon. An unavailable client gets no missing-plugin recommendation.
+- WoW-Pro Leveling and QuestieDB are checked for WoW-Pro Guides. DaylightUI also needs its Quests module. Counts distinguish missing and disabled dependencies, with names and states in the tooltip. The manager reads folder metadata only. Individual adapters still check whether the host is ready.
+
 ## Direct example
 
 The example uses a fictional host that exposes a revision and a localized target. Keep the handle private to its owner. An actual adapter must connect or disconnect its event callbacks in the lifecycle methods.
@@ -104,7 +116,7 @@ The functions expire on disable, reject combat and return nil outside the snapsh
 
 ## Rare and farming sources in the E07 alpha
 
-The Forever alpha recognizes three first-party `targetSource` adapters. The engine grants the following functions only after matching the owner, logical ID and live registration handle. `context.IsCurrent()` checks the activation generation. The other functions also reject calls in combat. A retained function cannot act on a newer registration. Host-specific hooks stay in the plugin. Only Core writes macros or creates protected targeting buttons.
+RareScanner and SilverDragon target all five clients. ItemTree targets Forever. The engine grants the following functions only after matching the owner, logical ID and live registration handle. `context.IsCurrent()` checks the activation generation. The other functions also reject calls in combat. A retained function cannot act on a newer registration. Host-specific hooks stay in the plugin. Only Core writes macros or creates protected targeting buttons.
 
 | Source | Context and adapter functions |
 | --- | --- |

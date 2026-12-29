@@ -15,7 +15,7 @@
   "runtime": [
     "Init.lua", "Locale.lua", "PreferenceBridge.lua", "PluginRegistry.lua",
     "ProviderBridge.lua", "OverlaySupport.lua", "Lifecycle.lua",
-    "IntegrationManager.lua", "ConnectAPI.lua"
+    "IntegrationCatalog.lua", "IntegrationManager.lua", "ConnectAPI.lua"
   ],
   "generated": ["GazetteProvider.lua"],
   "licenses": ["LICENSE"],

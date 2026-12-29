@@ -50,8 +50,8 @@ end
 local function prepare(p)
     if not NS.Capabilities()[p.capability] then return "UNSUPPORTED","CAPABILITY" end
     if next(p.interfaces) then
-        local interface = select(4,GetBuildInfo())
-        if not NS.Readable(interface) or not p.interfaces[interface] then return "UNSUPPORTED","INTERFACE" end
+        local interface = NS.ClientInterface()
+        if not interface or not p.interfaces[interface] then return "UNSUPPORTED","INTERFACE" end
     end
     p.host = NS.LoadedHost(p)
     if not p.host then return "MISSING_HOST" end
@@ -175,6 +175,7 @@ function NS.OnEvent(_,event,name)
             NS.LoadPreferences()
         elseif NS.started then
             NS.SuggestPlugins(name)
+            NS.CatalogChanged(name)
             for _,p in ipairs(NS.plugins) do
                 if not p.active and (p.state=="MISSING_HOST" or p.state=="WAITING_UPSTREAM") then
                     for _,v in ipairs(p.hosts) do

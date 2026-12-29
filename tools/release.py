@@ -33,7 +33,7 @@ def product():
             and p["runtimeEngineHandshake"] == {"next": {"major": 1, "minMinor": 0}},
             "Unexpected Connect dependency or API contract")
     require(p["generated"] == [PROVIDER] and p["licenses"] == ["LICENSE"] and not p["assets"]
-            and len(set(p["runtime"])) == len(p["runtime"]) == 9
+            and len(set(p["runtime"])) == len(p["runtime"]) == 10
             and all(re.fullmatch(r"[A-Za-z]+\.lua", f) for f in p["runtime"]), "Runtime allowlist")
     require({k: v["gameVersionTypeID"] for k, v in p["flavors"].items()} == TYPES, "Flavor map")
     for client in p["flavors"].values():

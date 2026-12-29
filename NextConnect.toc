@@ -19,5 +19,6 @@ PluginRegistry.lua
 ProviderBridge.lua
 OverlaySupport.lua
 Lifecycle.lua
+IntegrationCatalog.lua
 IntegrationManager.lua
 ConnectAPI.lua

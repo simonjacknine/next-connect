@@ -19,6 +19,14 @@ function NS.Integer(v, min, max)
     return NS.Readable(v) and type(v) == "number" and v >= min and v <= max and v % 1 == 0
 end
 
+-- Read once per operation. A missing, restricted or malformed result must
+-- never turn an incompatible host into a recommendation.
+function NS.ClientInterface()
+    if type(GetBuildInfo) ~= "function" then return end
+    local ok, _, _, _, value = pcall(GetBuildInfo)
+    if ok and NS.Integer(value, 1, 999999) then return value end
+end
+
 function NS.Owner(handle)
     if NS.Readable(handle) and type(handle) == "table" then return NS.owners[handle] end
 end
