@@ -30,7 +30,11 @@ The Settings canvas, welcome inventory and chat hints check the client for each 
 
 The Settings canvas uses the same product definitions as the welcome inventory and chat hints. The public inventory still returns only installed supported hosts. The catalogue also includes uninstalled choices, a plugin without its host, and independently registered plugins. Match an official plugin by its registered ID. The title alone never grants access to its controls.
 
-After the engine is ready, opening the page captures installation and character enablement from Blizzard metadata. Closing the page discards the snapshot. Relevant addon loads and the end of combat refresh it while visible. Navigation and resizing reuse it. A checkbox reflects the registered plugin’s enabled preference. The status shows whether it is running and distinguishes WoW and Connect settings. The checkbox and retry arrow use the current registry handle. Both share a fixed column across pages. Reading the catalogue never starts an adapter or stores a list of installed addons.
+After the engine is ready, opening the page captures installation and character enablement from Blizzard metadata. Closing the page discards the snapshot. A relevant addon load invalidates the snapshot while the page is open. Navigation, resizing and plugin status changes reuse the existing snapshot.
+
+A hidden page skips all layout and status writes. Opening it presents the current inventory once. During combat, changes mark the page for a single refresh once combat ends and the page is visible. An unchanged page needs no refresh after combat. Plugin notifications and tracker layout callbacks remain synchronous. No timer polls the page.
+
+A checkbox reflects the registered plugin’s enabled preference. The status shows whether it is running and distinguishes WoW and Connect settings. The checkbox and retry arrow use the current registry handle. Both share a fixed column across pages. Reading the catalogue never starts an adapter or stores a list of installed addons.
 
 - **My Addons** includes a host, a plugin or both. **Incomplete** filters this set down to entries with a confirmed absent dependency on a supported client. Disabled and unknown states do not prove absence.
 - **Discover** includes compatible entries where all applicable packages are confirmed absent. Built-in integrations need only the corresponding addon. An unavailable client gets no missing-plugin recommendation.

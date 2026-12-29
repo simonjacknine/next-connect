@@ -1,10 +1,10 @@
 local _, NS = ...
 
-function NS.Status(p,state,reason)
+function NS.Status(p,state,reason,deferView)
     if p.state == state and p.reason == reason then return end
     p.state, p.reason = state,reason
     NS.Emit("PLUGIN_STATUS",p)
-    if NS.Render then NS.Render() end
+    NS.RequestRender(deferView)
 end
 
 local function cleanup(p)
@@ -124,7 +124,7 @@ local function transition(p,restart)
     return start(p)
 end
 
-function NS.Reconcile(p,restart)
+function NS.Reconcile(p,restart,deferView)
     if p.busy then return end
     p.busy = true
     local state,reason = transition(p,restart)
@@ -135,7 +135,7 @@ function NS.Reconcile(p,restart)
             state = "QUARANTINED"
         end
     elseif state == "ACTIVE" then p.failures = 0 end
-    NS.Status(p,state,reason)
+    NS.Status(p,state,reason,deferView)
     p.busy = nil
 end
 
@@ -163,10 +163,14 @@ function NS.Start()
         end
     end
     for _,p in ipairs(pending) do
-        if NS.byId[p.id] == p then NS.Reconcile(p) end
+        if NS.byId[p.id] == p then NS.Reconcile(p,false,true) end
     end
     NS.SuggestPlugins(nil, initial)
-    NS.ShowManager()
+    -- A late Core handshake can change the heading even with zero plugins.
+    -- Flush once after all transitions, retaining the installation snapshot.
+    if not NS.page then NS.RegisterManager()
+    elseif initial and NS.started then NS.RequestRender()
+    else NS.FlushManager() end
 end
 
 function NS.OnEvent(_,event,name)
@@ -179,10 +183,11 @@ function NS.OnEvent(_,event,name)
             for _,p in ipairs(NS.plugins) do
                 if not p.active and (p.state=="MISSING_HOST" or p.state=="WAITING_UPSTREAM") then
                     for _,v in ipairs(p.hosts) do
-                        if v==name then NS.Reconcile(p); break end
+                        if v==name then NS.Reconcile(p,false,true); break end
                     end
                 end
             end
+            NS.FlushManager()
         end
     elseif event == "PLAYER_LOGIN" then
         NS.loggedIn = true

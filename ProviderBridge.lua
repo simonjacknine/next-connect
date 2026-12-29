@@ -39,7 +39,11 @@ function NS.api.RegisterEngine(descriptor)
     if NS.state ~= "WAITING_CORE" then return nil, "INCOMPATIBLE" end
     NS.state = "INCOMPATIBLE"
     local ok, api = pcall(compatible, descriptor)
-    if not ok or not api then return nil, NS.state end
+    if not ok or not api then
+        -- A waiting canvas may be open before Core loads, even without plugins.
+        NS.RequestRender()
+        return nil, NS.state
+    end
     NS.engine, NS.state = api, "READY"
     -- Core publishes NextAPI only after this call returns.
     if NS.loggedIn then C_Timer.After(0, NS.Start) end

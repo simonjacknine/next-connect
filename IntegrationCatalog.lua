@@ -200,7 +200,7 @@ end
 function NS.CatalogChanged(folder)
     if relevant[folder] and NS.page and NS.page.open then
         NS.page.inventory = nil
-        NS.Render()
+        NS.RequestRender(true)
     end
 end
 

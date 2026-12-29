@@ -335,11 +335,25 @@ local function navigationLayout(page,groups,w,h,sidebar)
     place(page.forward,page,w-edge-34,h-33,34,24)
 end
 
+-- Only the settings canvas can wait. Plugin events and tracker geometry
+-- stay synchronous even when the canvas is closed or combat blocks drawing.
+function NS.FlushManager()
+    local page=NS.page
+    if page and page.dirty and page.open and not InCombatLockdown() then NS.Render() end
+end
+
+function NS.RequestRender(defer)
+    local page=NS.page
+    if not page then return end
+    page.dirty=true
+    if not defer then NS.FlushManager() end
+end
+
 function NS.Render()
     local page=NS.page
-    if not page or InCombatLockdown() then return end
+    if not page or not page.open or InCombatLockdown() then return end
+    page.dirty=nil
     page.status:SetText(heading())
-    if not page.open then return end
     local w=dimension(page:GetWidth(),665)
     local h=dimension(page:GetHeight(),568)
     local sidebar=w>=645 and h>=410 and 156 or 0
@@ -386,13 +400,8 @@ local function turn(direction)
     if target>=1 and target<=(page.last or 1) then page.index=target; NS.Render() end
 end
 
-function NS.ShowManager()
-    if InCombatLockdown() then return end
-    if NS.page then
-        NS.page.inventory=nil
-        NS.Render()
-        return
-    end
+function NS.RegisterManager()
+    if NS.page or InCombatLockdown() then return end
     if not Settings or not Settings.RegisterCanvasLayoutCategory or not Settings.RegisterAddOnCategory then return end
     local page=CreateFrame("Frame")
     NS.page=page
@@ -428,16 +437,15 @@ function NS.ShowManager()
     page:SetScript("OnShow",function()
         page.open=true
         page.inventory=nil
-        NS.Render()
+        NS.RequestRender()
     end)
     page:SetScript("OnHide",function()
         page.open,page.inventory=nil,nil
         for _,r in ipairs(page.rows) do clearRow(r) end
     end)
-    page:SetScript("OnSizeChanged",NS.Render)
+    page:SetScript("OnSizeChanged",function() NS.RequestRender() end)
     NS.category=Settings.RegisterCanvasLayoutCategory(page,NS.title)
     Settings.RegisterAddOnCategory(NS.category)
-    NS.Render()
 end
 
 function NS.Command(input)

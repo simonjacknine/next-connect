@@ -211,6 +211,16 @@ class ConnectTests(unittest.TestCase):
             assert(#timers==0 and next(sources)==nil)
         """)
 
+    def test_visible_manager_receives_late_incompatible_engine_without_a_plugin_event(self):
+        self.lua.execute("""
+            login()
+            page:OnShow()
+            assert(page.status.text==private.L.waiting)
+            engine.GetAPIVersion=function() return 2,0 end
+            assert(not handshake())
+            assert(page.status.text==private.L.incompatible and page.counts.all==0)
+        """)
+
     def test_incompatible_engine(self):
         self.lua.execute("""
             engine.GetAPIVersion=function() return 2,0 end
@@ -398,13 +408,14 @@ class ConnectTests(unittest.TestCase):
         self.plugin()
         self.lua.execute("""
             login()
-            assert(private.page==page and page.status.text:find("NEXT!",1,true))
+            assert(private.page==page and page.status.text==nil)
             SlashCmdList.NEXTCONNECT("")
             assert(opened==5)
+            page:OnShow()
+            assert(page.status.text==private.L.waiting and page.counts.all==0)
             assert(handshake())
             flush()
-            page:OnShow()
-            assert(page.counts.all==20)
+            assert(page.status.text==private.L.ready and page.counts.all==20)
             page.filters.mine:OnClick()
             assert(page.empty.shown)
             loaded.SampleHost=true
