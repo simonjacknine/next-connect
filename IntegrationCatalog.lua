@@ -110,7 +110,7 @@ local function pluginStatus(item, character, available)
     return "installed"
 end
 
-function NS.api.GetIntegrationInventory()
+function NS.GetIntegrationInventory()
     if not NS.started or not NS.loggedIn or NS.state ~= "READY" or InCombatLockdown() then return end
     local character = player()
     local rows, interface = {}, NS.ClientInterface()
@@ -132,9 +132,8 @@ function NS.api.GetIntegrationInventory()
     return rows
 end
 
--- Keep the original suggestion API for older Core packages. A previous
--- chat hint is useful here too, but an explicit mute remains in force.
-function NS.api.GetSuggestedPlugins()
+-- Internal suggestions include previously shown hints but respect explicit mutes.
+function NS.GetSuggestedPlugins()
     if not NS.started or not NS.loggedIn or NS.state ~= "READY" or InCombatLockdown()
         or not NS.accounts or NS.settingsError then return end
     local interface = NS.ClientInterface()

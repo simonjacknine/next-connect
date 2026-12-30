@@ -455,8 +455,21 @@ function NS.Command(input)
         return
     end
     print(NS.title.." · "..heading())
+    -- A typo or an unknown host must never expand a focused request to
+    -- the complete list. Only an explicit unfiltered status asks for it.
+    local command = (input or ""):lower():match("^%s*(.-)%s*$")
+    local query = command:match("^status%s+(.+)$")
+    if command ~= "status" and not query then return end
     for _,p in ipairs(NS.plugins) do
-        print(p.title.." "..p.version.." · "..p.state.." · "..(p.host or p.hosts[1])..
-            (p.reason and " · "..p.reason or ""))
+        local matches = not query or query == p.id:lower() or query == p.title:lower()
+        if not matches then
+            for _,host in ipairs(p.hosts) do
+                if query == host:lower() then matches = true; break end
+            end
+        end
+        if matches then
+            print(p.title.." "..p.version.." · "..p.state.." · "..(p.host or p.hosts[1])..
+                (p.reason and " · "..p.reason or ""))
+        end
     end
 end

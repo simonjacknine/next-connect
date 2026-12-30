@@ -8,7 +8,7 @@ The framework exports `_G.NextConnectAPI` once. A plugin should declare required
 
 ## Welcome window
 
-Feature-detect `GetIntegrationInventory()` before calling it. It returns a fresh array of `{title, status}` records for installed supported addons. It returns nil before startup, in combat or if the engine is unavailable. Each host appears once, including aliases. The list includes disabled hosts when WoW can confirm installation. Muting a chat hint leaves the host in this list. Missing plugins appear first, with titles sorted within each group.
+Only the paired Core receives `GetIntegrationInventory()` and detailed `GetPluginStatus(id)` via the optional `acceptReaders` callback during the first compatible engine handshake. These readers include installed hosts and, for diagnostics, their versions. They are separate from the public API. It returns a fresh array of `{title, status}` records for installed supported addons. It returns nil before startup, in combat or if the engine is unavailable. Each host appears once, including aliases. The list includes disabled hosts when WoW can confirm installation. Muting a chat hint leaves the host in this list. Missing plugins appear first, with titles sorted within each group.
 
 | Status | Meaning |
 | --- | --- |
@@ -22,7 +22,7 @@ Feature-detect `GetIntegrationInventory()` before calling it. It returns a fresh
 
 Core renders the exact package title `NEXT! for <title>` except for built-in integrations. Read the inventory on opening the window. Page changes use the existing snapshot. The lookup never loads another addon, changes settings or saves the list.
 
-Older Core versions can still call `GetSuggestedPlugins()` for loaded addons with missing plugins. This narrower list excludes muted suggestions. Reading either list leaves chat hints unchanged.
+Use matching Core and Connect builds for the welcome inventory. Older Core builds without the callback use their unavailable state. The muted suggestions list stays internal. The handshake limits routine access within a shared WoW Lua environment. It cannot isolate globals or prevent another addon from probing WoW directly.
 
 ## Settings catalogue
 
@@ -80,7 +80,7 @@ return changed, function() return api.UnregisterPlugin(handle) end
 - `Invalidate(handle,reason[,revision])` schedules source work, or rechecks a waiting host on a readiness signal. Active adapter callbacks should use `context.Invalidate(reason, revision)`. The engine coalesces requests. Only `ready` with an empty list represents a successful empty result. Read `docs/architecture/e02.md` in the matching Core checkout for scopes, limits and failure handling.
 - `SetPluginEnabled(handle,boolean)` persists the account choice unless the engine projects an existing option with its own scope. `RetryPlugin(handle)` rechecks compatibility and activates a fresh generation if possible. `UnregisterPlugin(handle)` retires the handle and owned subscriptions immediately. Protected cleanup and replacement wait until combat ends.
 - `GetPluginSettings(handle)` and `context.GetSettings()` return copies. `UpdatePluginSetting(handle,key,value)` validates declared keys and invalidates the owning source. Use `scope="account"` or `"character"` with `kind="boolean"`, `"string"` (120 bytes) or `"integer"` (explicit min/max). Up to 32 keys. Saved data uses schema 1 in `NextConnectDB` and `NextConnectCharacterDB`. A newer schema blocks activation and preserves the data.
-- `GetPluginStatus(id)` and `GetPluginSnapshot()` return diagnostic copies. `Subscribe(event,callback[,handle])` returns an unsubscribe function. Supported events are `ENGINE_READY`, `PLUGIN_STATUS` and `SETTINGS_CHANGED`. Use the optional handle to tie cleanup to registration. Listener errors are isolated. Diagnostic output stays local.
+- `GetPluginStatus(id)` returns technical state, enabled flag, reason, revision, generation and failure count. `GetPluginSnapshot()` lists only registered plugin IDs and states. Neither returns host versions or installed host inventory. `Subscribe(event,callback[,handle])` returns an unsubscribe function. Supported events are `ENGINE_READY`, `PLUGIN_STATUS` and `SETTINGS_CHANGED`. Use the optional handle to tie cleanup to registration. Listener errors are isolated. Diagnostic output stays local.
 
 ## Tracker overlays
 

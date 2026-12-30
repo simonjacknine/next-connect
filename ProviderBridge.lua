@@ -31,6 +31,11 @@ local function compatible(descriptor)
     local overlays = descriptor.overlays
     if NS.Plain(overlays) and type(overlays.Open)=="function" and type(overlays.Update)=="function"
         and type(overlays.Close)=="function" then NS.overlay = overlays end
+    -- Only the first compatible Core receives these local readers.
+    if type(descriptor.acceptReaders) == "function" then
+        descriptor.acceptReaders({GetPluginStatus=NS.GetPluginStatus,
+            GetIntegrationInventory=NS.GetIntegrationInventory})
+    end
     return api
 end
 

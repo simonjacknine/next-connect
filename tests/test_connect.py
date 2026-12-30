@@ -18,6 +18,34 @@ class ConnectTests(unittest.TestCase):
                 self.lua.execute('assert(loadstring(...))("NextConnect",private)', (ROOT / line).read_text())
         self.lua.execute('api=NextConnectAPI')
 
+    def test_private_inventory_and_coarse_public_status(self):
+        self.plugin()
+        self.lua.execute("""
+            local readers
+            meta.upstream={"SampleHost","SecondHost"}
+            register()
+            assert(api.RegisterEngine({apiMajor=1,apiMinor=0,api=engine,
+                capabilities=engine.GetCapabilities(),acceptReaders=function(r) readers=r end}))
+            NextAPI=engine
+            loaded.SampleHost=true
+            login()
+            assert(readers and not api.GetIntegrationInventory and not api.GetSuggestedPlugins)
+            local st=api.GetPluginStatus("sample.guide")
+            assert(st and st.state and not st.host and not st.hostVersion and not st.version)
+            assert(not api.GetPluginSnapshot()[1].host)
+            assert(readers.GetPluginStatus("sample.guide").host=="SampleHost")
+            assert(type(readers.GetIntegrationInventory())=="table")
+            local n=#messages
+            private.Command("status nonexistent")
+            assert(#messages==n+1)
+            private.Command("status sample.guide")
+            assert(#messages==n+3)
+            private.Command("status   SecondHost   ")
+            assert(#messages==n+5)
+            private.Command("stats SecondHost")
+            assert(#messages==n+6)
+        """)
+
     def test_picker_bridges_are_private_and_revoke_callbacks(self):
         self.lua.execute("""
             local service, current, previous, nav, count, refresh = {},nil,nil,nil,0,0
@@ -716,12 +744,12 @@ class ConnectTests(unittest.TestCase):
                 return n=="NextQuestie" and 0 or 2
             end
             loaded.RXPGuides=true
-            assert(type(api.GetIntegrationInventory)=="function" and not api.GetIntegrationInventory())
+            assert(type(private.GetIntegrationInventory)=="function" and not private.GetIntegrationInventory())
             assert(handshake());login()
             SlashCmdList.NEXTCONNECT("mute RestedXP")
             local before=#messages
             private.byId["jacknine.next.rarescanner"]={state="ACTIVE"}
-            local rows=api.GetIntegrationInventory()
+            local rows=private.GetIntegrationInventory()
             assert(#rows==8)
             local byTitle={}
             for _,r in ipairs(rows) do assert(not byTitle[r.title]); byTitle[r.title]=r.status end
@@ -732,8 +760,8 @@ class ConnectTests(unittest.TestCase):
             assert(byTitle.QuestieDB=="builtin")
             assert(#messages==before and NextConnectDB.hints.RXPGuides=="muted")
             rows[1].title="modified"
-            assert(api.GetIntegrationInventory()[1].title~="modified")
-            combat=true;assert(not api.GetIntegrationInventory())
+            assert(private.GetIntegrationInventory()[1].title~="modified")
+            combat=true;assert(not private.GetIntegrationInventory())
         """)
 
     def test_inventory_no_false_downloads_with_missing_api_unreadable_values_or_other_flavors(self):
@@ -741,7 +769,7 @@ class ConnectTests(unittest.TestCase):
             loaded.Questie=true
             assert(handshake());login()
             local function status()
-                local rows=assert(api.GetIntegrationInventory())
+                local rows=assert(private.GetIntegrationInventory())
                 assert(#rows==1 and rows[1].title=="Questie")
                 return rows[1].status
             end
@@ -767,18 +795,18 @@ class ConnectTests(unittest.TestCase):
             loaded.Questie,loaded.RXPGuides,loaded.RareScanner=true,true,true
             loaded.WoWPro,loaded.WoWPro_Leveling=true,true
             C_AddOns.DoesAddOnExist=function(n) return n=="NextRareScanner" end
-            assert(not api.GetSuggestedPlugins())
+            assert(not private.GetSuggestedPlugins())
             assert(handshake());login()
             SlashCmdList.NEXTCONNECT("mute RestedXP")
             local before=#messages
-            local titles=api.GetSuggestedPlugins()
+            local titles=private.GetSuggestedPlugins()
             assert(#titles==2 and titles[1]=="Questie" and titles[2]=="WoW-Pro Guides")
             titles[1]="changed"
-            assert(api.GetSuggestedPlugins()[1]=="Questie" and #messages==before)
+            assert(private.GetSuggestedPlugins()[1]=="Questie" and #messages==before)
             assert(NextConnectDB.hints.Questie=="seen" and NextConnectDB.hints.RXPGuides=="muted")
-            combat=true; assert(not api.GetSuggestedPlugins()); combat=false
+            combat=true; assert(not private.GetSuggestedPlugins()); combat=false
             GetBuildInfo=function() return "", "", "", 120107 end
-            assert(#api.GetSuggestedPlugins()==0)
+            assert(#private.GetSuggestedPlugins()==0)
         """)
 
     def test_missing_plugins_once_per_account_only_after_handshake_and_login(self):
@@ -850,9 +878,9 @@ class ConnectTests(unittest.TestCase):
             assert(handshake());login()
             for pin,expected in pairs(clients) do
                 GetBuildInfo=function() return "", "", "", pin end
-                local hints=api.GetSuggestedPlugins() or {}
+                local hints=private.GetSuggestedPlugins() or {}
                 local missing={}
-                for _,row in ipairs(api.GetIntegrationInventory()) do
+                for _,row in ipairs(private.GetIntegrationInventory()) do
                     if row.status=="missing" then missing[row.title]=true end
                 end
                 assert(#hints==expected, pin)
@@ -860,8 +888,8 @@ class ConnectTests(unittest.TestCase):
                 assert(not next(missing))
             end
             GetBuildInfo=function() error("unknown client") end
-            assert(not api.GetSuggestedPlugins())
-            for _,row in ipairs(api.GetIntegrationInventory()) do
+            assert(not private.GetSuggestedPlugins())
+            for _,row in ipairs(private.GetIntegrationInventory()) do
                 assert(row.status=="builtin" or row.status=="unavailable")
             end
         """)

@@ -12,3 +12,4 @@
 - La fenêtre de bienvenue apparaît une fois par compte. Utilisez **/qt 2.0** pour voir vos addons installés et les modules facultatifs manquants.
 - Ouvrez **/nextconnect** pour parcourir les intégrations par catégorie. Repérez les extensions ou plugins manquants et survolez une ligne pour découvrir son utilité.
 - Cochez ou décochez la case pour activer ou désactiver un plugin. Vous voyez si WoW ou Connect l’a désactivé. Survolez le nombre de dépendances pour en voir le détail.
+- Utilisez **/nextconnect status Questie** pour afficher uniquement Questie. Remplacez Questie par le nom du dossier de votre addon.

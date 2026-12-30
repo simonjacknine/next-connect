@@ -84,7 +84,7 @@ function api.UnregisterPlugin(handle)
     return true
 end
 
-function api.GetPluginStatus(id)
+function NS.GetPluginStatus(id)
     local p = NS.Readable(id) and NS.byId[id]
     if not p then return end
     return {id=p.id, logicalSourceId=p.logical, title=p.title, version=p.version,
@@ -92,8 +92,19 @@ function api.GetPluginStatus(id)
         enabled=NS.Enabled(p), generation=p.epoch, revision=p.revision, failures=p.failures}
 end
 
+-- Keep status checks used by tracker plugins. Versions and host names
+-- are needed only by the explicit diagnostic UI in the paired Core.
+function api.GetPluginStatus(id)
+    local p = NS.Readable(id) and NS.byId[id]
+    if not p then return end
+    return {id=p.id, state=p.state, reason=p.reason, enabled=NS.Enabled(p),
+        generation=p.epoch, revision=p.revision, failures=p.failures}
+end
+
 function api.GetPluginSnapshot()
     local list = {}
-    for _, plugin in ipairs(NS.plugins) do list[#list+1] = api.GetPluginStatus(plugin.id) end
+    for _, plugin in ipairs(NS.plugins) do
+        list[#list+1] = {id=plugin.id, state=plugin.state}
+    end
     return list
 end

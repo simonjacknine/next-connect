@@ -79,7 +79,7 @@ def test_missing_pair_both_ways_disabled_and_unknown_are_not_downloads():
         group("builtin")
         assert(find("QuestieDB").detail.text==L.included and not find("QuestieDB").toggle.shown)
         assert(find("Addon Gazette").detail.text==L.included)
-        assert(#api.GetIntegrationInventory()==6)
+        assert(#private.GetIntegrationInventory()==6)
     """)
 
 
